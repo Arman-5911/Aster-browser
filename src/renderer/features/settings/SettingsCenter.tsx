@@ -30,6 +30,7 @@ type CategoryId =
   | 'appearance'
   | 'special'
   | 'behavior'
+  | 'accessibility'
   | 'privacy'
   | 'performance'
   | 'downloads'
@@ -52,6 +53,7 @@ const CATEGORIES: CategoryMeta[] = [
   { id: 'appearance', label: 'Appearance', icon: 'sun', keywords: 'theme dark light system accent density tab style motion font radius studio' },
   { id: 'special', label: 'Special & customize', icon: 'star', keywords: 'custom color hex palette font scale radius zen mode clock focus timer pomodoro scratchpad snippet status bar' },
   { id: 'behavior', label: 'Browser behavior', icon: 'globe', keywords: 'tabs close restore history sleep links start page sidebar' },
+  { id: 'accessibility', label: 'Accessibility', icon: 'check', keywords: 'contrast underline links focus rings zoom text size spellcheck reduced motion' },
   { id: 'privacy', label: 'Privacy & security', icon: 'shield', keywords: 'tracking protection strict cookies cache permissions vault https' },
   { id: 'performance', label: 'Performance', icon: 'maximize', keywords: 'memory sleep suspension cache hardware acceleration motion' },
   { id: 'downloads', label: 'Downloads', icon: 'download', keywords: 'folder save prompt notifications location' },
@@ -267,26 +269,8 @@ export function SettingsCenter({
         <div>
           <h1>Settings & control center</h1>
           <p className="page-subtitle">
-            Configure appearance, behavior, search engines, shortcuts, and developer preferences in one place.
+            Configure appearance, accessibility, privacy, search engines, shortcuts, and developer preferences in one place.
           </p>
-        </div>
-        <div className="sc-header-actions">
-          <button type="button" onClick={exportConfig}>
-            Export config
-          </button>
-          <button type="button" onClick={() => importRef.current?.click()}>
-            Import config
-          </button>
-          <input
-            ref={importRef}
-            hidden
-            type="file"
-            accept=".json,application/json"
-            onChange={e => {
-              void importConfig(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
         </div>
       </div>
 
@@ -515,20 +499,9 @@ export function SettingsCenter({
                   </select>
                 </div>
               </section>
-              <section className="settings-section">
-                <div className="setting-row">
-                  <div>
-                    <strong>Visual customization studio</strong>
-                    <p>Fine-tune tab shape, wallpaper, toolbar order, spacing, and live preview.</p>
-                  </div>
-                  <button type="button" onClick={() => void send({ type: 'panel', value: 'studio' })}>
-                    Open Theme Studio
-                  </button>
-                </div>
-                <Suspense fallback={<div className="panel-loading">Loading customization controls…</div>}>
-                  <ThemeStudio settings={settings} />
-                </Suspense>
-              </section>
+              <Suspense fallback={<div className="panel-loading">Loading customization controls…</div>}>
+                <ThemeStudio settings={settings} />
+              </Suspense>
             </>
           )}
 
@@ -588,6 +561,84 @@ export function SettingsCenter({
               </section>
               <StartSettings settings={settings} />
             </>
+          )}
+
+          {activeCategory === 'accessibility' && (
+            <section className="settings-section">
+              <h2>Accessibility</h2>
+              <div className="setting-row">
+                <div>
+                  <strong>Interface text size</strong>
+                  <p>Scale labels, menus, and settings text comfortably without zooming websites.</p>
+                </div>
+                <select
+                  aria-label="Interface text size"
+                  value={prefs.uiScale}
+                  onChange={e => updatePrefs({ uiScale: Number(e.target.value) })}
+                >
+                  <option value={95}>Small (95%)</option>
+                  <option value={100}>Default (100%)</option>
+                  <option value={105}>Medium (105%)</option>
+                  <option value={110}>Large (110%)</option>
+                  <option value={115}>Extra large (115%)</option>
+                </select>
+              </div>
+              <div className="setting-row">
+                <div>
+                  <strong>High contrast borders</strong>
+                  <p>Increase border and divider contrast across panels and toolbars.</p>
+                </div>
+                <Switch
+                  label="High contrast borders"
+                  checked={prefs.highContrast}
+                  onChange={highContrast => updatePrefs({ highContrast })}
+                />
+              </div>
+              <div className="setting-row">
+                <div>
+                  <strong>Underline links</strong>
+                  <p>Always underline clickable text links for easier scanning.</p>
+                </div>
+                <Switch
+                  label="Underline links"
+                  checked={prefs.underlineLinks}
+                  onChange={underlineLinks => updatePrefs({ underlineLinks })}
+                />
+              </div>
+              <div className="setting-row">
+                <div>
+                  <strong>Strong keyboard focus rings</strong>
+                  <p>Highlight the focused control with a bold accent outline when navigating by keyboard.</p>
+                </div>
+                <Switch
+                  label="Strong keyboard focus rings"
+                  checked={prefs.strongFocusRings}
+                  onChange={strongFocusRings => updatePrefs({ strongFocusRings })}
+                />
+              </div>
+              <div className="setting-row">
+                <div>
+                  <strong>Spell check in input fields</strong>
+                  <p>Enable browser spell checking while typing in notes, search boxes, and editors.</p>
+                </div>
+                <Switch
+                  label="Spell check in input fields"
+                  checked={prefs.spellcheckEnabled}
+                  onChange={spellcheckEnabled => updatePrefs({ spellcheckEnabled })}
+                />
+              </div>
+              <div className="setting-row">
+                <div>
+                  <strong>Reduce interface animations</strong>
+                  <p>Minimize transitions and movement across tabs and panels.</p>
+                </div>
+                <Switch
+                  label="Reduce interface animations"
+                  checked={settings.motion === 'off'}
+                  onChange={off => void patchSettings({ motion: off ? 'off' : 'calm' })}
+                />
+              </div>
+            </section>
           )}
 
           {activeCategory === 'privacy' && (
@@ -654,13 +705,12 @@ export function SettingsCenter({
               </div>
               <div className="setting-row">
                 <div>
-                  <strong>Clear browsing data</strong>
-                  <p>Remove saved cookies or local browsing history for the active workspace.</p>
+                  <strong>Delete browsing data</strong>
+                  <p>Clear history, cookies, site data, or cached files for the current workspace.</p>
                 </div>
-                <div className="sc-btn-row">
-                  <button type="button" onClick={() => clear('clear-history')}>Clear history</button>
-                  <button type="button" onClick={() => clear('clear-cookies')}>Clear cookies</button>
-                </div>
+                <button type="button" onClick={() => clear('clear-history')}>
+                  Delete browsing data…
+                </button>
               </div>
             </section>
           )}
@@ -1037,6 +1087,16 @@ export function SettingsCenter({
                 <div className="sc-btn-row">
                   <button type="button" onClick={exportConfig}>Export JSON</button>
                   <button type="button" onClick={() => importRef.current?.click()}>Import JSON</button>
+                  <input
+                    ref={importRef}
+                    hidden
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={e => {
+                      void importConfig(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
                 </div>
               </div>
               <div className="setting-row">

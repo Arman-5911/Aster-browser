@@ -492,6 +492,7 @@ export class BrowserController {
         case 'stop': wc?.stop(); break;
         case 'home': this.navigate(tab,this.repo.settings().home); break;
         case 'bookmark': if(this.workspace().temporary)throw new Error('Private pages are not saved to bookmarks.');if(isWebUrl(tab.state.url)) this.repo.bookmark(tab.state.title,tab.state.url,this.workspaceId); break;
+        case 'bookmarks-import': if(this.workspace().temporary)throw new Error('Private workspaces cannot import bookmarks.');for(const item of c.items){if(isWebUrl(item.url))this.repo.bookmark(item.title,item.url,this.workspaceId);} break;
         case 'remove-bookmark': this.repo.removeBookmark(c.id,this.workspaceId); break;
         case 'settings': if(this.workspaces.some(w=>w.temporary&&Object.hasOwn(c.value.workspaceStudios,w.id)))throw new Error('Private workspace styling cannot be saved.');if(c.value.home!=='aster://newtab'&&!isWebUrl(c.value.home)) throw new Error('Enter a valid HTTP or HTTPS home page.'); this.repo.setSettings(c.value); break;
         case 'panel': {

@@ -7,8 +7,8 @@ import {IconButton,type IconName} from '../../components/Controls';
 export function BrowserToolbar({state,tab,address,openPanel}:{state:Snapshot;tab:Tab;address:ReactNode;openPanel:(panel:Panel)=>void}){
   const studio=resolveStudio(state.settings,state.activeWorkspaceId,tab.url),workspace=state.workspaces.find(w=>w.id===state.activeWorkspaceId)!;
   const button=(id:WidgetId)=>{
-    const icons:Partial<Record<WidgetId,IconName>>={back:'back',forward:'forward',reload:tab.loading?'close':'reload',home:'home',tabs:'folder',split:'maximize',downloads:'download',history:'history',notes:'copy',reading:'star',privacy:'shield',screenshot:'maximize',developer:'external',extensions:'folder',settings:'settings',menu:'menu'};
-    const labels:Partial<Record<WidgetId,string>>={back:'Back (Alt+Left)',forward:'Forward (Alt+Right)',reload:tab.loading?'Stop loading':'Reload (Ctrl+R)',tabs:'Toggle vertical tabs',split:'Toggle split view (Ctrl+Shift+S)',downloads:'Downloads (Ctrl+J)'};
+    const icons:Partial<Record<WidgetId,IconName>>={back:'back',forward:'forward',reload:tab.loading?'close':'reload',home:'home',tabs:'folder',split:'maximize',downloads:'download',history:'history',notes:'copy',reading:'star',privacy:'shield',screenshot:'maximize',developer:'external',extensions:'folder',settings:'sun',menu:'menu'};
+    const labels:Partial<Record<WidgetId,string>>={back:'Back (Alt+Left)',forward:'Forward (Alt+Right)',reload:tab.loading?'Stop loading':'Reload (Ctrl+R)',tabs:'Toggle vertical tabs',split:'Toggle split view (Ctrl+Shift+S)',downloads:'Downloads (Ctrl+J)',settings:'Theme Studio'};
     const action=(event:React.MouseEvent<HTMLButtonElement>)=>{
       if(id==='extensions'){const rect=event.currentTarget.getBoundingClientRect();void send({type:'extension-toolbar',x:Math.round(rect.right),y:Math.round(rect.bottom+6)});}
       else if(id==='back'||id==='forward'||id==='home')void send({type:id});

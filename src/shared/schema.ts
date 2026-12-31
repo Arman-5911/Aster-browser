@@ -90,6 +90,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('navigate'), input: z.string().min(1).max(8192) }).strict(),
   z.object({ type: z.enum(['back','forward','reload','stop','home','restore-tab','bookmark','new-window','minimize','maximize','close-window','clear-history','clear-cache','clear-cookies','devtools','fullscreen','print','save-page','open-file']) }).strict(),
   z.object({ type: z.literal('remove-bookmark'), id }).strict(),
+  z.object({ type: z.literal('bookmarks-import'), items: z.array(z.object({ title: z.string().trim().min(1).max(200), url: z.string().max(4096) }).strict()).min(1).max(100) }).strict(),
   z.object({ type: z.literal('settings'), value: settingsSchema }).strict(),
   z.object({ type: z.literal('panel'), value: z.enum(['none','history','bookmarks','downloads','settings','menu','security','organize','sessions','privacy','notes','reading','reader','palette','developer','vault','studio','dashboard','ai','research','study','extensions','performance']) }).strict(),
   z.object({ type: z.literal('download-action'), id, action: z.enum(['cancel','pause','resume','reveal','open','retry']) }).strict(),

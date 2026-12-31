@@ -48,7 +48,19 @@ export function CustomTokens() {
     root.style.setProperty('--ui-scale', `${prefs.uiScale}%`);
     root.style.setProperty('--ui-scale-factor', String(prefs.uiScale / 100));
     root.dataset.zen = String(prefs.zenMode);
-  }, [prefs.customAccentHex, prefs.uiFontFamily, prefs.uiRadius, prefs.uiScale, prefs.zenMode]);
+    root.dataset.contrast = prefs.highContrast ? 'high' : 'normal';
+    root.dataset.underlineLinks = String(prefs.underlineLinks);
+    root.dataset.focusRings = prefs.strongFocusRings ? 'strong' : 'normal';
+  }, [
+    prefs.customAccentHex,
+    prefs.uiFontFamily,
+    prefs.uiRadius,
+    prefs.uiScale,
+    prefs.zenMode,
+    prefs.highContrast,
+    prefs.underlineLinks,
+    prefs.strongFocusRings,
+  ]);
 
   return null;
 }

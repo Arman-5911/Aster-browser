@@ -94,6 +94,11 @@ export interface BrowserPrefs extends NewTabPrefs {
   focusMinutes: number;
   showStatusBar: boolean;
   snippets: DevSnippet[];
+  // Chrome-equivalent accessibility & editing prefs
+  highContrast: boolean;
+  underlineLinks: boolean;
+  strongFocusRings: boolean;
+  spellcheckEnabled: boolean;
 }
 
 const PREFS_KEY = 'aster-browser-prefs-v2';
@@ -177,6 +182,10 @@ export const DEFAULT_BROWSER_PREFS: BrowserPrefs = {
       createdAt: Date.now(),
     },
   ],
+  highContrast: false,
+  underlineLinks: false,
+  strongFocusRings: false,
+  spellcheckEnabled: true,
 };
 
 const listeners = new Set<(next: BrowserPrefs) => void>();

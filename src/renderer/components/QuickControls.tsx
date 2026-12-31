@@ -118,6 +118,17 @@ export function QuickControls({
         </button>
       </div>
 
+      <div className="qc-section">
+        <span className="qc-label">Page zoom</span>
+        <div className="qc-zoom-row">
+          <button type="button" aria-label="Zoom out" onClick={() => void send({ type: 'zoom', delta: -0.1 })}>−</button>
+          <button type="button" aria-label="Reset zoom" onClick={() => void send({ type: 'zoom', delta: 0 })}>
+            {Math.round((state.tabs.find(t => t.id === state.activeId)?.zoom ?? 1) * 100)}%
+          </button>
+          <button type="button" aria-label="Zoom in" onClick={() => void send({ type: 'zoom', delta: 0.1 })}>+</button>
+        </div>
+      </div>
+
       <div className="qc-links">
         <button type="button" onClick={() => { openPanel('bookmarks'); onClose(); }}>
           Bookmarks
@@ -128,29 +139,17 @@ export function QuickControls({
         <button type="button" onClick={() => { openPanel('downloads'); onClose(); }}>
           Downloads
         </button>
-        <button type="button" onClick={() => { openPanel('notes'); onClose(); }}>
-          Notes
-        </button>
-        <button type="button" onClick={() => { openPanel('privacy'); onClose(); }}>
-          Privacy
-        </button>
-        <button type="button" onClick={() => { openPanel('vault'); onClose(); }}>
-          Password vault
-        </button>
-        <button type="button" onClick={() => { openPanel('developer'); onClose(); }}>
-          Developer hub
-        </button>
-        <button type="button" onClick={() => { openPanel('studio'); onClose(); }}>
-          Theme Studio
-        </button>
         <button type="button" onClick={() => { openPanel('palette'); onClose(); }}>
           Commands (Ctrl+K)
         </button>
-        <button type="button" onClick={() => { openPanel('menu'); onClose(); }}>
-          Page & tab tools
+        <button type="button" onClick={() => { void send({ type: 'private-window' }); onClose(); }}>
+          New private window
+        </button>
+        <button type="button" onClick={() => { void send({ type: 'print' }); onClose(); }}>
+          Print page (Ctrl+P)
         </button>
         <button type="button" onClick={() => { openPanel('settings'); onClose(); }}>
-          All settings
+          Settings
         </button>
       </div>
     </div>

@@ -713,6 +713,17 @@ export function installWebBridge(): Bridge {
           return { ok: true };
         }
 
+        case 'bookmarks-import': {
+          if (ws.temporary) return { ok: false, error: 'Private workspaces cannot import bookmarks.' };
+          const seen = new Set(ws.bookmarks.map(b => b.url));
+          const added = cmd.items
+            .filter(item => isHttp(item.url) && !seen.has(item.url) && (seen.add(item.url), true))
+            .map(item => ({ id: uuid(), title: item.title, url: item.url, created_at: Date.now() }));
+          if (added.length) ws.bookmarks = [...added, ...ws.bookmarks].slice(0, 500);
+          emit();
+          return { ok: true };
+        }
+
         case 'remove-bookmark': {
           ws.bookmarks = ws.bookmarks.filter(b => b.id !== cmd.id);
           emit();
