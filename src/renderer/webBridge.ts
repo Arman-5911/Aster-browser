@@ -1374,6 +1374,7 @@ export function installWebBridge(): Bridge {
           aiPreview = undefined;
           emit();
           aiAbort = new AbortController();
+          const timeoutId = setTimeout(() => aiAbort?.abort(), 60_000);
           try {
             const headers: Record<string, string> = { 'Content-Type': 'application/json' };
             if (aiKey) headers.Authorization = `Bearer ${aiKey}`;
@@ -1382,23 +1383,61 @@ export function installWebBridge(): Bridge {
               : { model: sending.model, messages: sending.messages, max_tokens: aiConfig.maxTokens };
             const res = await fetch(aiConfig.endpoint, {
               method: 'POST',
+              redirect: 'error',
+              credentials: 'omit',
               headers,
               body: JSON.stringify(body),
               signal: aiAbort.signal,
             });
-            if (!res.ok) throw new Error(`Provider returned HTTP ${res.status}.`);
-            const json = (await res.json()) as {
+            if (!res.ok) {
+              await res.body?.cancel();
+              throw new Error(`Provider returned HTTP ${res.status}.`);
+            }
+            const reader = res.body?.getReader();
+            if (!reader) throw new Error('Provider returned an empty response.');
+            const chunks: Uint8Array[] = [];
+            let totalBytes = 0;
+            try {
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                totalBytes += value.length;
+                if (totalBytes > 256_000) {
+                  await reader.cancel();
+                  throw new Error('AI response exceeded the 256 KB limit.');
+                }
+                chunks.push(value);
+              }
+            } finally {
+              reader.releaseLock();
+            }
+            const merged = new Uint8Array(totalBytes);
+            let offset = 0;
+            for (const chunk of chunks) {
+              merged.set(chunk, offset);
+              offset += chunk.length;
+            }
+            const json = JSON.parse(new TextDecoder().decode(merged)) as {
               message?: { content?: string };
               choices?: { message?: { content?: string } }[];
             };
             const text = json.message?.content ?? json.choices?.[0]?.message?.content ?? '';
-            aiAnswer = text || '(Empty response)';
+            aiAnswer = text.slice(0, 60_000) || '(Empty response)';
             aiAnswerSources = sending.sources;
             aiHistory = [...aiHistory, { role: 'assistant' as const, content: aiAnswer }].slice(-8);
-            if (cmd.cache) aiCache.set(cacheKey, aiAnswer);
+            if (cmd.cache) {
+              if (aiCache.size >= 20) {
+                const oldest = aiCache.keys().next().value;
+                if (oldest !== undefined) aiCache.delete(oldest);
+              }
+              aiCache.set(cacheKey, aiAnswer);
+            }
           } catch (err) {
-            aiError = err instanceof Error ? err.message : 'Request failed.';
+            aiError = aiAbort?.signal.aborted
+              ? 'AI request canceled or timed out.'
+              : err instanceof Error ? err.message : 'Request failed.';
           } finally {
+            clearTimeout(timeoutId);
             aiBusy = false;
             aiAbort = null;
             emit();

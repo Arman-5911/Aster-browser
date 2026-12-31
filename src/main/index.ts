@@ -25,6 +25,9 @@ let coordinator:SessionCoordinator;
 let quitting=false;
 let privacy:PrivacyService;
 let vault:VaultStore;let secrets:SecureClipboard;let finalizing=false;
+let aiProvider:AIProvider|undefined;
+let onPowerChanged:(()=>void)|undefined;
+let onVaultLock:(()=>void)|undefined;
 if(!app.requestSingleInstanceLock())app.quit();
 app.on('second-instance',()=>{const window=windows.values().next().value?.window;if(window){if(window.isMinimized())window.restore();window.show();window.focus();}});
 app.whenReady().then(async () => {
@@ -44,24 +47,24 @@ app.whenReady().then(async () => {
   });
   repo=new Repository(path.join(app.getPath('userData'),'aster.sqlite'));
   secrets=new SecureClipboard(clipboard);
-  const powerChanged=()=>{for(const controller of windows.values())controller.emit();};powerMonitor.on('on-ac',powerChanged);powerMonitor.on('on-battery',powerChanged);
+  onPowerChanged=()=>{for(const controller of windows.values())controller.emit();};powerMonitor.on('on-ac',onPowerChanged);powerMonitor.on('on-battery',onPowerChanged);
   vault=new VaultStore(path.join(app.getPath('userData'),'aster.vault.json'),()=>{if(vault?.snapshot().locked)void secrets.clear();for(const controller of windows.values())controller.emit();},()=>repo.settings().vaultLockMinutes*60000,{
     available:()=>safeStorage.isEncryptionAvailable()&&(process.platform!=='linux'||['gnome_libsecret','kwallet','kwallet5','kwallet6'].includes(safeStorage.getSelectedStorageBackend())),
     encrypt:async key=>(await safeStorage.encryptStringAsync(key.toString('base64'))).toString('base64'),
     decrypt:async value=>Buffer.from((await safeStorage.decryptStringAsync(Buffer.from(value,'base64'))).result,'base64')
   });
-  powerMonitor.on('lock-screen',()=>vault.lock());powerMonitor.on('suspend',()=>vault.lock());
+  onVaultLock=()=>vault.lock();powerMonitor.on('lock-screen',onVaultLock);powerMonitor.on('suspend',onVaultLock);
   privacy=new PrivacyService(repo,()=>{for(const window of windows.values())window.emit();});
   ipcMain.on('aster:player-protection',event=>{event.returnValue=privacy.playerProtection(event.sender.id,event.senderFrame?.url??'',event.senderFrame===event.sender.mainFrame);});
   coordinator=new SessionCoordinator(repo,()=>[...windows.values()].map(w=>w.serialize()).filter((saved):saved is WindowSession=>!!saved));
-  const aiProvider=new AIProvider(repo);
+  aiProvider=new AIProvider(repo);
   const extensions=new ExtensionService(path.join(app.getPath('userData'),'extensions'),()=>{for(const controller of windows.values())controller.emit();});
   const createWindow=(saved?:WindowSession,privateOnly=false)=>{
     if(windows.size>=8)throw new Error('The prototype supports up to eight browser windows.');
     const controller=new BrowserController(repo,privacy,vault,secrets,createWindow,()=>coordinator.changed(),saved,()=>coordinator.pending.length>0,restore=>{
       const savedWindows=coordinator.recover(restore);if(savedWindows.length){controller.replaceSession(savedWindows[0]);for(const state of savedWindows.slice(1))createWindow(state);}
       for(const other of windows.values())other.emit();coordinator.flush(false);
-    },privateOnly,aiProvider,extensions);
+    },privateOnly,aiProvider!,extensions);
     const id=controller.window.webContents.id;windows.set(id,controller);
     controller.window.on('close',()=>{if(!quitting)coordinator.closing();});
     controller.window.on('closed',()=>{windows.delete(id);if(!quitting)coordinator.changed();});
@@ -78,5 +81,9 @@ app.whenReady().then(async () => {
   app.on('activate',()=>{if(!windows.size)createWindow();});
 }).catch(()=>{console.error(JSON.stringify({category:'browser',event:'startup-failed'}));app.exit(1);});
 app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
-app.on('before-quit',event=>{if(!finalizing){event.preventDefault();finalizing=true;vault?.lock();void (secrets?.clear()??Promise.resolve()).catch(()=>{console.error(JSON.stringify({category:'shutdown',event:'secret-cleanup-failed'}));}).finally(()=>app.quit());return;}quitting=true;privacy?.dispose();coordinator?.quit();});
-app.on('will-quit',()=>{privacy?.dispose();repo?.close();});
+app.on('before-quit',event=>{if(!finalizing){event.preventDefault();finalizing=true;aiProvider?.abortAll();vault?.lock();void (secrets?.clear()??Promise.resolve()).catch(()=>{console.error(JSON.stringify({category:'shutdown',event:'secret-cleanup-failed'}));}).finally(()=>app.quit());return;}quitting=true;aiProvider?.abortAll();privacy?.dispose();coordinator?.quit();});
+app.on('will-quit',()=>{
+  if(onPowerChanged){powerMonitor.removeListener('on-ac',onPowerChanged);powerMonitor.removeListener('on-battery',onPowerChanged);}
+  if(onVaultLock){powerMonitor.removeListener('lock-screen',onVaultLock);powerMonitor.removeListener('suspend',onVaultLock);}
+  aiProvider?.abortAll();privacy?.dispose();repo?.close();
+});

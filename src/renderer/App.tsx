@@ -1,32 +1,42 @@
 import {SearchInput} from './components/SearchInput';
-import {PerformancePage} from './PerformancePage';
-import {ExtensionsPage} from './features/extensions/ExtensionsPage';
+import {ErrorBoundary} from './components/ErrorBoundary';
 import {settingsPanel} from '../shared/navigation';
-import {LearningPage} from './features/learning/LearningPage';
 import {WidgetBoard} from './features/appearance/WidgetBoard';
 import {chromeGeometry,topTabs} from '../shared/layout';
 import {resolveStudio} from '../shared/studio';
 import {StudioAtmosphere} from './features/appearance/StudioAtmosphere';
 import {StudioTokens} from './features/appearance/StudioTokens';
 import {BrowserToolbar} from './features/appearance/BrowserToolbar';
-import {StudioPage} from './features/appearance/StudioPage';
-import {VaultPage} from './features/vault/VaultPage';
-import {ThemeStudio} from './features/appearance/ThemeStudio';
-import {DeveloperPage,ResponsiveBar} from './features/developer/DeveloperPage';
-import {ReaderPage} from './features/productivity/ReaderPage';
 import {CommandPalette} from './features/productivity/CommandPalette';
 import {StartSettings} from './features/productivity/StartSettings';
-import {ProductivityPage} from './features/productivity/ProductivityPage';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon, IconButton, SiteMark, type IconName } from './components/Controls';
 import { send, useBrowser } from './store';
 import type { Panel, Snapshot, Tab } from '../shared/types';
 import type { Settings } from '../shared/schema';
 import { resolveWallpaperSrc } from './webBridge';
 import {TabStrip,WorkspaceSidebar} from './features/organization/TabNavigation';
-import {OrganizationPage,SessionsPage} from './features/organization/OrganizationPage';
 import {SplitView,PanePlaceholder} from './features/splitView/SplitView';
-import {PrivacyPage,PermissionDialog} from './features/privacy/PrivacyPage';
+import {PermissionDialog} from './features/privacy/PrivacyPage';
+
+const PerformancePage = lazy(() => import('./PerformancePage').then(m => ({ default: m.PerformancePage })));
+const ExtensionsPage = lazy(() => import('./features/extensions/ExtensionsPage').then(m => ({ default: m.ExtensionsPage })));
+const LearningPage = lazy(() => import('./features/learning/LearningPage').then(m => ({ default: m.LearningPage })));
+const StudioPage = lazy(() => import('./features/appearance/StudioPage').then(m => ({ default: m.StudioPage })));
+const VaultPage = lazy(() => import('./features/vault/VaultPage').then(m => ({ default: m.VaultPage })));
+const ThemeStudio = lazy(() => import('./features/appearance/ThemeStudio').then(m => ({ default: m.ThemeStudio })));
+const DeveloperPage = lazy(() => import('./features/developer/DeveloperPage').then(m => ({ default: m.DeveloperPage })));
+const ReaderPage = lazy(() => import('./features/productivity/ReaderPage').then(m => ({ default: m.ReaderPage })));
+const ProductivityPage = lazy(() => import('./features/productivity/ProductivityPage').then(m => ({ default: m.ProductivityPage })));
+const PrivacyPage = lazy(() => import('./features/privacy/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
+const OrganizationPage = lazy(() => import('./features/organization/OrganizationPage').then(m => ({ default: m.OrganizationPage })));
+const SessionsPage = lazy(() => import('./features/organization/OrganizationPage').then(m => ({ default: m.SessionsPage })));
+
+function ResponsiveBar({state}:{state:Snapshot}){
+  const size=state.developer.responsive;
+  if(!size)return null;
+  return <div className="responsive-bar"><strong>Responsive preview · {size.width} × {size.height}</strong><button onClick={()=>void send({type:'panel',value:'developer'})}>Preview settings</button><button onClick={()=>void send({type:'responsive',size:null})}>Exit responsive preview</button></div>;
+}
 
 const domain=(url:string)=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return url;}};
 const bytes=(n:number)=>n>1048576?`${(n/1048576).toFixed(1)} MB`:`${Math.round(n/1024)} KB`;
@@ -207,7 +217,9 @@ export function App() {
       {state.panel==='none'&&split&&<SplitView state={state}/>}
       {internal&&<div className="internal"><aside className="internal-sidebar" aria-label="Browser panels"><p className="eyebrow">YOUR BROWSER</p>{SIDEBAR_GROUPS.map(group=>{const collapsed=!!collapsedGroups[group.id];return <div className="sidebar-group" key={group.id}><button type="button" className="sidebar-group-toggle" aria-expanded={!collapsed} onClick={()=>toggleGroup(group.id)}><span>{group.label}</span><span className={`sidebar-chevron ${collapsed?'collapsed':''}`} aria-hidden="true">▾</span></button>{!collapsed&&group.items.map(item=><button key={item.value} className={state.panel===item.value?'selected':''} onClick={()=>{setContext(null);void send({type:'panel',value:item.value});}}><Icon name={item.icon}/><span>{item.label}</span>{item.desktopOnly&&<span className="sidebar-desktop-badge">Desktop</span>}<Icon name="forward" size={14}/></button>)}</div>;})}<div className="sidebar-bottom"><Icon name="shield" size={16}/><p>{workspace.name}<br/>{workspace.temporary?'Temporary, in memory.':'Stored on this device.'}</p></div></aside>
         <section className="panel-content"><div className="panel-top"><span className="eyebrow">ASTER / {state.panel==='menu'?'BROWSER':state.panel.toUpperCase()}</span><button className="text-button" onClick={()=>void send(settingsPanel(tab.url)?{type:'close-tab',id:tab.id}:{type:'panel',value:'none'})}>{settingsPanel(tab.url)?(state.panel==='extensions'?'Close extensions tab':'Close settings tab'):'Back to tab'} <Icon name="close" size={14}/></button></div>
+          <ErrorBoundary key={state.panel} label={state.panel} onReset={()=>void send({type:'panel',value:'none'})}><Suspense fallback={<div className="panel-loading" role="status">Loading panel…</div>}>
           {state.panel==='performance'?<PerformancePage state={state}/>:state.panel==='extensions'?<ExtensionsPage key={state.activeWorkspaceId} state={state}/>: (['ai','research','study'].includes(state.panel))?<LearningPage key={state.activeWorkspaceId} state={state}/>:state.panel==='dashboard'?<><h1>Your dashboard</h1><WidgetBoard state={state} editable/><WidgetBoard state={state} zone="floating" editable/></>:state.panel==='studio'?<StudioPage key={state.activeWorkspaceId} state={state}/>:state.panel==='vault'?<VaultPage state={state}/>:state.panel==='developer'?<DeveloperPage key={state.activeId} state={state}/>:state.panel==='reader'?<ReaderPage state={state}/>:state.panel==='palette'?<CommandPalette state={state}/>:state.panel==='notes'||state.panel==='reading'?<ProductivityPage key={state.activeWorkspaceId+state.panel} state={state}/>:state.panel==='privacy'?<PrivacyPage state={state}/>:state.panel==='organize'?<OrganizationPage state={state}/>:state.panel==='sessions'?<SessionsPage state={state}/>:state.panel==='settings'?<SettingsPage settings={state.settings} notify={setNotice} clear={setConfirm}/>:state.panel==='menu'?<MenuPage tab={context?state.tabs.find(t=>t.id===context)??tab:tab} isContext={!!context} openPanel={openPanel} find={()=>{setFind('');void send({type:'panel',value:'none'});}}/>:state.panel==='security'?<SecurityPage tab={tab} privacy={state.privacy} openPrivacy={()=>openPanel('privacy')}/>:<LibraryPage panel={state.panel} state={state} navigate={navigate} clear={()=>setConfirm('clear-history')}/>}
+          </Suspense></ErrorBoundary>
         </section></div>}
     </main></div>
     {state.permissionPrompts.length>0&&<PermissionDialog key={state.permissionPrompts[0].id} state={state}/>}
@@ -291,7 +303,7 @@ function SettingsPage({settings,notify,clear}:{settings:Settings;notify:(s:strin
     {matches('appearance theme light dark system accent color density bookmarks')&&<section className="settings-section"><h2>Appearance</h2><div className="setting-row"><div><strong>Color theme</strong><p>Set the mood for your space.</p></div><div className="segmented">{(['light','dark','system'] as const).map(theme=><button key={theme} aria-pressed={settings.theme===theme} className={settings.theme===theme?'chosen':''} onClick={()=>update({theme})}><Icon name={theme==='dark'?'moon':theme==='light'?'sun':'globe'} size={15}/>{theme}</button>)}</div></div><div className="setting-row"><div><strong>Accent color</strong><p>A quiet touch of personality.</p></div><div className="color-options">{(['forest','slate','clay'] as const).map(accent=><button key={accent} className={`swatch ${accent}`} aria-label={`${accent} accent`} aria-pressed={settings.accent===accent} onClick={()=>update({accent})}>{settings.accent===accent&&<Icon name="check" size={15}/>}</button>)}</div></div><div className="setting-row"><div><strong>Content density</strong><p>Adjust spacing in local lists and settings.</p></div><select aria-label="Content density" value={settings.density} onChange={e=>update({density:e.target.value as Settings['density']})}><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div><div className="setting-row"><div><strong>Bookmarks on new tabs</strong><p>Keep your saved places within reach.</p></div><Toggle label="Bookmarks on new tabs" checked={settings.showBookmarks} change={showBookmarks=>update({showBookmarks})}/></div></section>}
     {matches('general search engine home page duckduckgo google bing')&&<section className="settings-section"><h2>Browsing</h2><div className="setting-row"><div><strong>Search engine</strong><p>Search terms are sent to your selected provider.</p></div><select aria-label="Search engine" value={settings.searchEngine} onChange={e=>update({searchEngine:e.target.value as Settings['searchEngine']})}><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option></select></div><div className="setting-row"><div><strong>Home page</strong><p>Use a web address or aster://newtab.</p></div><form className="home-setting" onSubmit={e=>{e.preventDefault();update({home});}}><input aria-label="Home page" value={home} onChange={e=>setHome(e.target.value)}/><button type="submit">Save</button></form></div></section>}
     {matches('privacy security history cookies cache site data permissions')&&<section className="settings-section"><h2>Privacy & local data</h2><div className="setting-row"><div><strong>Remember browsing history</strong><p>Save visits locally. Turning this off keeps existing history.</p></div><Toggle label="Remember browsing history" checked={settings.recordHistory} change={recordHistory=>update({recordHistory})}/></div><div className="setting-row"><div><strong>Cookies & site data</strong><p>Clear saved logins and website storage.</p></div><button onClick={()=>clear('clear-cookies')}>Clear site data</button></div><div className="setting-row"><div><strong>Cached files</strong><p>Free space used by downloaded website resources.</p></div><button onClick={()=>void send({type:'clear-cache'}).then(ok=>ok&&notify('Cache cleared'))}>Clear cache</button></div><div className="info-note"><Icon name="shield" size={20}/><p>Manage per-site permissions, filtering exceptions and cookie metadata in Privacy & permissions. Standard protection blocks ad and tracking requests and includes YouTube player protection; Strict adds third-party cookie-header filtering. No telemetry is collected.</p></div></section>}
-    {matches('theme studio tabs animation wallpaper background color shapes')&&<section className="settings-section"><h2>Theme Studio</h2><div className="setting-row"><p>Wallpaper, glass, tabs and your toolbar layout.</p><button onClick={()=>void send({type:'panel',value:'studio'})}>Open Theme Studio</button></div><ThemeStudio settings={settings}/></section>}
+    {matches('theme studio tabs animation wallpaper background color shapes')&&<section className="settings-section"><h2>Theme Studio</h2><div className="setting-row"><p>Wallpaper, glass, tabs and your toolbar layout.</p><button onClick={()=>void send({type:'panel',value:'studio'})}>Open Theme Studio</button></div><Suspense fallback={<div className="panel-loading">Loading studio…</div>}><ThemeStudio settings={settings}/></Suspense></section>}
     {matches('start page greeting background quick links recent history')&&<StartSettings settings={settings}/>}
     {matches('about version aster preview')&&<section className="settings-section about"><span className="brand-symbol">a</span><div><h2>Aster 0.7.3</h2><p>Phase 7 preview · Built for a more considered web.<br/>Not yet audited or ready for public release.</p></div></section>}
   </>;

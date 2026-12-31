@@ -1,5 +1,5 @@
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
@@ -9,6 +9,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const isProduction = process.env.NODE_ENV === 'production';
+const AI_TIMEOUT_MS = 60_000;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 20;
+const RATE_LIMIT_MAX_KEYS = 500;
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -40,11 +44,84 @@ const taskInstructions: Record<z.infer<typeof requestSchema>['action'], string> 
   flashcards: 'Return only a JSON array of up to 12 objects with "question" and "answer" string fields, grounded in the supplied sources.',
 };
 
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(key: string): boolean {
+  const now = Date.now();
+  if (rateBuckets.size >= RATE_LIMIT_MAX_KEYS) {
+    for (const [entryKey, entry] of rateBuckets) {
+      if (now >= entry.resetAt) rateBuckets.delete(entryKey);
+    }
+    if (rateBuckets.size >= RATE_LIMIT_MAX_KEYS) {
+      const oldest = rateBuckets.keys().next().value;
+      if (oldest !== undefined) rateBuckets.delete(oldest);
+    }
+  }
+  const existing = rateBuckets.get(key);
+  if (!existing || now >= existing.resetAt) {
+    rateBuckets.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return true;
+  }
+  if (existing.count >= RATE_LIMIT_MAX) return false;
+  existing.count += 1;
+  return true;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('AI_TIMEOUT')), ms);
+    promise.then(
+      value => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      err => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
   app.use(express.json({ limit: '1mb' }));
+  app.use((err: unknown, _req: Request, res: Response, next: NextFunction) => {
+    if (err && typeof err === 'object' && 'type' in err) {
+      const errType = (err as { type?: string }).type;
+      if (errType === 'entity.parse.failed') {
+        res.status(400).json({ error: 'Invalid JSON payload.' });
+        return;
+      }
+      if (errType === 'entity.too.large') {
+        res.status(413).json({ error: 'Request payload is too large.' });
+        return;
+      }
+    }
+    next(err);
+  });
+
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY) });
+  });
 
   app.post('/api/ai/generate', async (req: Request, res: Response) => {
+    const clientKey = req.ip || 'unknown';
+    if (!checkRateLimit(clientKey)) {
+      res.status(429).json({ error: 'Too many assistant requests. Please wait a minute and try again.' });
+      return;
+    }
+
     const parsed = requestSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'Invalid request payload.' });
@@ -73,31 +150,34 @@ async function startServer() {
     const userInput = `${priorTurns}${prompt ? `Request: ${prompt}\n\n` : ''}Sources:\n${formattedSources}`;
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: userInput,
-        system_instruction: systemInstruction,
-        store: false,
-        ...(action === 'flashcards'
-          ? {
-              response_format: {
-                type: 'text',
-                mime_type: 'application/json',
-                schema: {
-                  type: 'array',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      question: { type: 'string' },
-                      answer: { type: 'string' },
+      const interaction = await withTimeout(
+        ai.interactions.create({
+          model: 'gemini-helium',
+          input: userInput,
+          system_instruction: systemInstruction,
+          store: false,
+          ...(action === 'flashcards'
+            ? {
+                response_format: {
+                  type: 'text',
+                  mime_type: 'application/json',
+                  schema: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      properties: {
+                        question: { type: 'string' },
+                        answer: { type: 'string' },
+                      },
+                      required: ['question', 'answer'],
                     },
-                    required: ['question', 'answer'],
                   },
                 },
-              },
-            }
-          : {}),
-      });
+              }
+            : {}),
+        }),
+        AI_TIMEOUT_MS,
+      );
 
       const text = interaction.output_text?.trim();
       if (!text) {
@@ -107,6 +187,10 @@ async function startServer() {
 
       res.json({ answer: text });
     } catch (err: unknown) {
+      if (err instanceof Error && err.message === 'AI_TIMEOUT') {
+        res.status(504).json({ error: 'The assistant request timed out. Please try again with shorter text.' });
+        return;
+      }
       const status = (err as { status?: number })?.status;
       if (status === 403 || status === 400) {
         res.status(status).json({ error: 'The API key is invalid or lacks permission. Please verify it in Settings > Secrets.' });
@@ -116,8 +200,7 @@ async function startServer() {
         res.status(429).json({ error: 'Rate limit or quota reached. Please try again shortly.' });
         return;
       }
-      const message = err instanceof Error ? err.message : 'Unable to reach the assistant right now.';
-      res.status(502).json({ error: message });
+      res.status(502).json({ error: 'Unable to reach the assistant right now. Please try again.' });
     }
   });
 

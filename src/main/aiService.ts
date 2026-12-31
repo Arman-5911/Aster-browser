@@ -5,7 +5,8 @@ export class AIProvider{
   config:AIConfig;private key='';private requests=new Set<AbortController>();
   constructor(private repo:Repository,private fetcher:typeof fetch=fetch){this.config=repo.aiConfig();}
   get keySet(){return !!this.key;}
-  configure(config:AIConfig,key?:string){for(const request of this.requests)request.abort();const next=aiConfigSchema.parse(config);if(next.endpoint!==this.config.endpoint||next.provider!==this.config.provider||next.provider==='disabled')this.key='';if(key!==undefined&&next.provider!=='disabled')this.key=key;this.config=next;this.repo.setAIConfig(next);}
+  abortAll(){for(const request of this.requests)request.abort();this.requests.clear();}
+  configure(config:AIConfig,key?:string){this.abortAll();const next=aiConfigSchema.parse(config);if(next.endpoint!==this.config.endpoint||next.provider!==this.config.provider||next.provider==='disabled')this.key='';if(key!==undefined&&next.provider!=='disabled')this.key=key;this.config=next;this.repo.setAIConfig(next);}
   fingerprint(){return JSON.stringify(this.config);}
   async request(messages:AIMessage[],signal:AbortSignal){
     const config=aiConfigSchema.parse(this.config);if(config.provider==='disabled')throw new Error('AI provider is disabled.');if(this.requests.size>=2)throw new Error('AI is handling two requests already.');

@@ -1,4 +1,5 @@
 import { StartupReveal } from './components/StartupReveal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
@@ -16,7 +17,9 @@ if (!window.aster) {
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <App />
+    <ErrorBoundary label="Aster">
+      <App />
+    </ErrorBoundary>
     <StartupReveal />
   </React.StrictMode>
 );
