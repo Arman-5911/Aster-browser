@@ -344,7 +344,8 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
   const isMinimal=prefs.ntLayout==='minimal';
   const isFocus=prefs.ntLayout==='focus';
   const isDashboard=prefs.ntLayout==='dashboard';
-  const showCollections=!isMinimal&&!isFocus&&(state.settings.showBookmarks||state.settings.showRecent);
+  const sectionHidden=(id:'hero'|'widgets'|'collections'|'modes')=>prefs.ntHiddenSections.includes(id);
+  const showCollections=!isMinimal&&!isFocus&&!sectionHidden('collections')&&(state.settings.showBookmarks||state.settings.showRecent);
   const headingContent=prefs.ntGreetingMode==='time'
     ? timeGreeting(now)
     : state.settings.startTitle==='A little space to explore.'
@@ -365,22 +366,38 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
     hasCustomWp?'nt-has-wallpaper':'',
     customizerOpen?'nt-customizer-open':'',
   ].filter(Boolean).join(' ');
-  const wpLayer=hasCustomWp&&(
+  const startInlineStyle=prefs.ntBgStyle==='custom-gradient'
+    ? {background:`linear-gradient(${prefs.ntBgAngle}deg, ${prefs.ntBgColorA}, ${prefs.ntBgColorB})`}
+    : undefined;
+  const wpFilterParts=[
+    prefs.ntWallpaperBlur>0?`blur(${prefs.ntWallpaperBlur}px)`:'',
+    prefs.ntBgBrightness!==100?`brightness(${prefs.ntBgBrightness}%)`:'',
+    prefs.ntBgSaturation!==100?`saturate(${prefs.ntBgSaturation}%)`:'',
+  ].filter(Boolean);
+  const wpLayer=(
     <>
-      <div
-        className="nt-wallpaper-layer"
-        aria-hidden="true"
-        style={{
-          backgroundImage:`url("${prefs.ntWallpaperDataUrl}")`,
-          filter:prefs.ntWallpaperBlur>0?`blur(${prefs.ntWallpaperBlur}px)`:undefined,
-          transform:prefs.ntWallpaperBlur>0?'scale(1.06)':undefined,
-        }}
-      />
-      <div
-        className="nt-wallpaper-scrim"
-        aria-hidden="true"
-        style={{opacity:prefs.ntWallpaperDim/100}}
-      />
+      {hasCustomWp&&(
+        <>
+          <div
+            className="nt-wallpaper-layer"
+            aria-hidden="true"
+            style={{
+              backgroundImage:`url("${prefs.ntWallpaperDataUrl}")`,
+              backgroundSize:prefs.ntBgFit,
+              backgroundPosition:prefs.ntBgPosition==='top'?'center top':prefs.ntBgPosition==='bottom'?'center bottom':'center center',
+              filter:wpFilterParts.length?wpFilterParts.join(' '):undefined,
+              transform:prefs.ntWallpaperBlur>0?'scale(1.06)':undefined,
+            }}
+          />
+          <div
+            className="nt-wallpaper-scrim"
+            aria-hidden="true"
+            style={{opacity:prefs.ntWallpaperDim/100}}
+          />
+        </>
+      )}
+      {prefs.ntBgPattern!=='none'&&<div className={`nt-pattern-layer ${prefs.ntBgPattern}`} aria-hidden="true"/>}
+      {prefs.ntBgVignette>0&&<div className="nt-vignette-layer" aria-hidden="true" style={{opacity:prefs.ntBgVignette/100}}/>}
     </>
   );
   const customizeFab=(
@@ -403,12 +420,14 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
       onEditShortcuts={()=>{setEditingLinks(true);setLinkDraft(null);setLinkError('');}}
     />
   );
-  if(studio.dashboard&&!studio.cleanStart)return <div className={`${startClasses} dashboard-start`} data-background={state.settings.startBackground} data-wallpaper={!!state.settings.wallpaper||hasCustomWp}>{wpLayer}<form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search"/><SearchInput state={state} aria-label="Search the web" placeholder={prefs.ntSearchPlaceholder} value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit">Go</button></form><WidgetBoard state={state}/><WidgetBoard state={state} zone="floating"/>{customizeFab}{drawer}</div>;
-  return <div className={startClasses} data-background={state.settings.startBackground} data-wallpaper={!!state.settings.wallpaper||hasCustomWp}>
-    {wpLayer}
-    <div className="nt-inner">
-      {prefs.ntShowTopBar&&<div className="start-top"><span className="eyebrow"><span className="small-dot"/> A FRESH PERSPECTIVE</span><span>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</span></div>}
-      <div className="hero">
+  const widgetsBlock=<StartSpecialWidgets state={state} navigate={navigate} openPanel={openPanel} notify={notify}/>;
+  const effectiveOrder=isDashboard&&prefs.ntSectionOrder.indexOf('widgets')>prefs.ntSectionOrder.indexOf('hero')
+    ? ['widgets' as const,...prefs.ntSectionOrder.filter(id=>id!=='widgets')]
+    : prefs.ntSectionOrder;
+  const renderSection=(id:'hero'|'widgets'|'collections'|'modes')=>{
+    if(id==='hero'){
+      if(sectionHidden('hero'))return null;
+      return <div key="hero" className="hero">
         {prefs.ntShowHero&&<>
           {prefs.ntShowOrnament&&ornament&&<div className="hero-ornament" aria-hidden="true"><span>{ornament}</span></div>}
           <p className="eyebrow">LESS NOISE. MORE POSSIBILITY.</p>
@@ -419,17 +438,34 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
           <form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search" size={20}/><SearchInput state={state} aria-label="Search the web" value={query} onChange={e=>setQuery(e.target.value)} placeholder={prefs.ntSearchPlaceholder}/><button aria-label="Search" type="submit"><Icon name="arrow" size={19}/></button></form>
           {!isMinimal&&<div className="search-caption">Search with {({duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'})[state.settings.searchEngine]}<span>·</span>Your search is sent when you press Enter</div>}
         </>}
-        {isDashboard&&<div className="nt-dashboard-widgets"><StartSpecialWidgets notify={notify}/></div>}
         {prefs.ntShowShortcuts&&<div className="quick-links-wrap">
           <div className="quick-links">{state.settings.quickLinks.map((link,index)=><div className="quick-link-tile" key={link.url+link.name+index}><button className="quick-link-main" onClick={()=>editingLinks?setLinkDraft({index,name:link.name,url:link.url}):navigate(link.url)}><span className="quick-icon">{link.name.slice(0,1)}</span><span className="quick-label">{link.name}</span>{prefs.ntShortcutLayout==='cards'&&<small className="quick-domain">{domain(link.url)}</small>}</button>{editingLinks&&<div className="quick-link-actions"><button type="button" aria-label={`Edit ${link.name}`} title="Edit" onClick={()=>setLinkDraft({index,name:link.name,url:link.url})}>✎</button><button type="button" aria-label={`Remove ${link.name}`} title="Remove" onClick={()=>saveLinks(state.settings.quickLinks.filter((_,i)=>i!==index),'Shortcut removed')}>×</button></div>}</div>)}{state.settings.quickLinks.length<8&&<button className="quick-link-main" onClick={()=>{setLinkError('');setLinkDraft({index:null,name:'',url:''});}}><span className="quick-icon add"><Icon name="plus" size={22}/></span><span className="quick-label">Add site</span></button>}</div>
           <button type="button" className="quick-links-edit-toggle" onClick={()=>{setEditingLinks(v=>!v);setLinkDraft(null);setLinkError('');}}>{editingLinks?'Done editing':'Edit shortcuts'}</button>
           {linkDraft&&<form className="quick-link-form" onSubmit={submitLink}><input autoFocus aria-label="Shortcut name" maxLength={30} placeholder="Name (e.g. MDN)" value={linkDraft.name} onChange={e=>setLinkDraft({...linkDraft,name:e.target.value})}/><input aria-label="Shortcut URL" maxLength={2048} placeholder="https://example.com" value={linkDraft.url} onChange={e=>setLinkDraft({...linkDraft,url:e.target.value})}/><button type="submit" className="primary">{linkDraft.index===null?'Add':'Save'}</button><button type="button" onClick={()=>{setLinkDraft(null);setLinkError('');}}>Cancel</button><button type="button" className="quick-link-close" aria-label="Close shortcut form" onClick={()=>{setLinkDraft(null);setLinkError('');}}><Icon name="close" size={14}/></button>{linkError&&<span className="quick-link-error" role="alert">{linkError}</span>}</form>}
         </div>}
-      </div>
-      {!isMinimal&&!isDashboard&&<StartSpecialWidgets notify={notify}/>}
-      {showCollections&&<div className="start-collections">{state.settings.showBookmarks&&<section><div className="section-heading"><h2><Icon name="star" size={16}/> Your bookmarks</h2><button onClick={()=>openPanel('bookmarks')}>View all <Icon name="forward" size={14}/></button></div>{state.bookmarks.length?<div className="preview-list">{state.bookmarks.slice(0,3).map(b=><button key={b.id} onClick={()=>navigate(b.url)}><SiteMark url={b.url}/><span><strong>{b.title}</strong><small>{domain(b.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="star" size={21}/></span><h3>Keep the good finds.</h3><p>Save a page with <kbd>Ctrl D</kbd>.<br/>Your favorites will feel at home here.</p></div>}</section>}
-        {state.settings.showRecent&&<section><div className="section-heading"><h2><Icon name="history" size={16}/> Pick up where you left off</h2><button onClick={()=>openPanel('history')}>History <Icon name="forward" size={14}/></button></div>{recent.length?<div className="preview-list">{recent.map(h=><button key={h.id} onClick={()=>navigate(h.url)}><SiteMark url={h.url}/><span><strong>{h.title}</strong><small>{domain(h.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="globe" size={21}/></span><h3>Your next chapter starts here.</h3><p>{state.settings.recordHistory?'The places you visit will appear here.':'History recording is turned off.'}<br/>A clean slate, with room to wander.</p></div>}</section>}</div>}
-      {!isMinimal&&!isFocus&&studio.interfaceStyle==='modern'&&<div className="start-mode-links"><button onClick={()=>openPanel('research')}><Icon name="folder" size={17}/><span>Research<small>Keep your ideas together</small></span><Icon name="forward" size={14}/></button><button onClick={()=>openPanel('study')}><Icon name="globe" size={17}/><span>Focus<small>A little less distraction</small></span><Icon name="forward" size={14}/></button></div>}
+      </div>;
+    }
+    if(id==='widgets'){
+      if(isMinimal||sectionHidden('widgets'))return null;
+      return <div key="widgets" className={isDashboard?'nt-dashboard-widgets':undefined}>{widgetsBlock}</div>;
+    }
+    if(id==='collections'){
+      if(!showCollections)return null;
+      return <div key="collections" className="start-collections">{state.settings.showBookmarks&&<section><div className="section-heading"><h2><Icon name="star" size={16}/> Your bookmarks</h2><button onClick={()=>openPanel('bookmarks')}>View all <Icon name="forward" size={14}/></button></div>{state.bookmarks.length?<div className="preview-list">{state.bookmarks.slice(0,3).map(b=><button key={b.id} onClick={()=>navigate(b.url)}><SiteMark url={b.url}/><span><strong>{b.title}</strong><small>{domain(b.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="star" size={21}/></span><h3>Keep the good finds.</h3><p>Save a page with <kbd>Ctrl D</kbd>.<br/>Your favorites will feel at home here.</p></div>}</section>}
+        {state.settings.showRecent&&<section><div className="section-heading"><h2><Icon name="history" size={16}/> Pick up where you left off</h2><button onClick={()=>openPanel('history')}>History <Icon name="forward" size={14}/></button></div>{recent.length?<div className="preview-list">{recent.map(h=><button key={h.id} onClick={()=>navigate(h.url)}><SiteMark url={h.url}/><span><strong>{h.title}</strong><small>{domain(h.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="globe" size={21}/></span><h3>Your next chapter starts here.</h3><p>{state.settings.recordHistory?'The places you visit will appear here.':'History recording is turned off.'}<br/>A clean slate, with room to wander.</p></div>}</section>}</div>;
+    }
+    if(id==='modes'){
+      if(isMinimal||isFocus||sectionHidden('modes')||studio.interfaceStyle!=='modern')return null;
+      return <div key="modes" className="start-mode-links"><button onClick={()=>openPanel('research')}><Icon name="folder" size={17}/><span>Research<small>Keep your ideas together</small></span><Icon name="forward" size={14}/></button><button onClick={()=>openPanel('study')}><Icon name="globe" size={17}/><span>Focus<small>A little less distraction</small></span><Icon name="forward" size={14}/></button></div>;
+    }
+    return null;
+  };
+  if(studio.dashboard&&!studio.cleanStart)return <div className={`${startClasses} dashboard-start`} style={startInlineStyle} data-background={state.settings.startBackground} data-wallpaper={!!state.settings.wallpaper||hasCustomWp}>{wpLayer}<form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search"/><SearchInput state={state} aria-label="Search the web" placeholder={prefs.ntSearchPlaceholder} value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit">Go</button></form><WidgetBoard state={state}/><WidgetBoard state={state} zone="floating"/>{customizeFab}{drawer}</div>;
+  return <div className={startClasses} style={startInlineStyle} data-background={state.settings.startBackground} data-wallpaper={!!state.settings.wallpaper||hasCustomWp}>
+    {wpLayer}
+    <div className="nt-inner">
+      {prefs.ntShowTopBar&&<div className="start-top"><span className="eyebrow"><span className="small-dot"/> A FRESH PERSPECTIVE</span><span>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</span></div>}
+      {effectiveOrder.map(renderSection)}
       {prefs.ntShowFooter&&<footer className="start-footer"><span><Icon name="shield" size={14}/> Local by default. Thoughtful by design.</span><button onClick={()=>setCustomizerOpen(v=>!v)}><Icon name="settings" size={14}/> Customize New Tab</button></footer>}
     </div>
     {!prefs.ntShowFooter&&customizeFab}

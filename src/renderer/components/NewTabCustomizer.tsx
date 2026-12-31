@@ -4,9 +4,19 @@ import type { Settings } from '../../shared/schema';
 import { send } from '../store';
 import { Icon } from './Controls';
 import {
+  NEW_TAB_WIDGET_META,
+  WORLD_CLOCK_ZONES,
+  isWidgetEnabled,
+} from './FocusTimerCard';
+import {
+  moveOrderItem,
   resetNewTabPrefs,
   useBrowserPrefs,
+  type BrowserPrefs,
   type NewTabAlign,
+  type NewTabBgFit,
+  type NewTabBgPattern,
+  type NewTabBgPosition,
   type NewTabBgStyle,
   type NewTabCardStyle,
   type NewTabClockStyle,
@@ -15,12 +25,16 @@ import {
   type NewTabOrnament,
   type NewTabSearchStyle,
   type NewTabSearchWidth,
+  type NewTabSectionId,
   type NewTabShortcutLayout,
   type NewTabShortcutSize,
+  type NewTabWidgetColumns,
+  type NewTabWidgetGap,
+  type NewTabWidgetId,
   type NewTabWidth,
 } from '../features/settings/browserPrefs';
 
-type DrawerTab = 'layout' | 'background' | 'content' | 'widgets';
+type DrawerTab = 'layout' | 'background' | 'content' | 'widgets' | 'arrange';
 
 const BG_PRESETS: { id: NewTabBgStyle; label: string; swatch: string }[] = [
   { id: 'theme', label: 'Theme', swatch: 'linear-gradient(135deg, var(--bg-primary), var(--surface-hover))' },
@@ -28,7 +42,14 @@ const BG_PRESETS: { id: NewTabBgStyle; label: string; swatch: string }[] = [
   { id: 'dusk', label: 'Dusk', swatch: 'linear-gradient(145deg, #1d1a2f, #392c4d 55%, #23203a)' },
   { id: 'nord', label: 'Nord', swatch: 'linear-gradient(145deg, #1f2937, #2b3f52 55%, #243b4a)' },
   { id: 'amber', label: 'Amber', swatch: 'linear-gradient(145deg, #271f1a, #4a3525 55%, #2b211a)' },
+  { id: 'forest', label: 'Forest', swatch: 'linear-gradient(145deg, #11211b, #1f3d31 55%, #142820)' },
+  { id: 'ocean', label: 'Ocean', swatch: 'linear-gradient(145deg, #0f1f2b, #1b4358 55%, #122a38)' },
+  { id: 'rose', label: 'Rose', swatch: 'linear-gradient(145deg, #2a1822, #4a2838 55%, #23151d)' },
+  { id: 'graphite', label: 'Graphite', swatch: 'linear-gradient(145deg, #16181c, #272b32 55%, #1b1e23)' },
   { id: 'grid', label: 'Grid', swatch: 'repeating-linear-gradient(0deg, transparent 0 9px, rgba(120,130,145,.2) 9px 10px), repeating-linear-gradient(90deg, transparent 0 9px, rgba(120,130,145,.2) 9px 10px), var(--bg-primary)' },
+  { id: 'dots', label: 'Dots', swatch: 'radial-gradient(rgba(120,130,145,.38) 1px, transparent 1.2px) 0 0 / 8px 8px, var(--bg-primary)' },
+  { id: 'mesh', label: 'Mesh', swatch: 'radial-gradient(circle at 20% 25%, #2b4c6f 0%, transparent 55%), radial-gradient(circle at 80% 70%, #4b315d 0%, transparent 55%), #141922' },
+  { id: 'custom-gradient', label: 'Custom', swatch: 'linear-gradient(135deg, #2563eb, #7c3aed)' },
 ];
 
 const START_BACKGROUNDS: { id: Settings['startBackground']; label: string }[] = [
@@ -47,6 +68,13 @@ const ORNAMENTS: { id: NewTabOrnament; char: string; label: string }[] = [
   { id: 'none', char: '—', label: 'None' },
 ];
 
+const SECTION_META: Record<NewTabSectionId, { label: string; hint: string }> = {
+  hero: { label: 'Hero & Search', hint: 'Greeting, search box, and shortcuts' },
+  widgets: { label: 'Widgets grid', hint: 'Clock, timer, checklist, world clock, etc.' },
+  collections: { label: 'Bookmarks & History', hint: 'Pinned bookmarks and recent pages' },
+  modes: { label: 'Mode links', hint: 'Quick links to Research and Focus' },
+};
+
 export const ORNAMENT_CHAR: Record<NewTabOrnament, string> = {
   asterisk: '✳',
   spark: '✦',
@@ -55,6 +83,29 @@ export const ORNAMENT_CHAR: Record<NewTabOrnament, string> = {
   ring: '○',
   none: '',
 };
+
+function widgetTogglePatch(id: NewTabWidgetId, enabled: boolean): Partial<BrowserPrefs> {
+  switch (id) {
+    case 'clock':
+      return { showStartClock: enabled };
+    case 'focus':
+      return { showStartFocus: enabled };
+    case 'scratchpad':
+      return { showStartScratchpad: enabled };
+    case 'snippets':
+      return { ntShowSnippets: enabled };
+    case 'checklist':
+      return { ntShowChecklist: enabled };
+    case 'worldclock':
+      return { ntShowWorldClock: enabled };
+    case 'stats':
+      return { ntShowStats: enabled };
+    case 'reading':
+      return { ntShowReading: enabled };
+    case 'quote':
+      return { ntShowQuote: enabled };
+  }
+}
 
 function DrawerSwitch({
   label,
@@ -138,6 +189,32 @@ export function NewTabCustomizer({
     reader.readAsDataURL(file);
   };
 
+  const toggleWorldClock = (tz: string) => {
+    const exists = prefs.ntWorldClocks.includes(tz);
+    if (exists) {
+      if (prefs.ntWorldClocks.length <= 1) {
+        notify('Keep at least one time zone');
+        return;
+      }
+      updatePrefs({ ntWorldClocks: prefs.ntWorldClocks.filter(z => z !== tz) });
+    } else {
+      if (prefs.ntWorldClocks.length >= 6) {
+        notify('Maximum 6 world clocks');
+        return;
+      }
+      updatePrefs({ ntWorldClocks: [...prefs.ntWorldClocks, tz] });
+    }
+  };
+
+  const toggleSection = (id: NewTabSectionId) => {
+    const isHidden = prefs.ntHiddenSections.includes(id);
+    updatePrefs({
+      ntHiddenSections: isHidden
+        ? prefs.ntHiddenSections.filter(s => s !== id)
+        : [...prefs.ntHiddenSections, id],
+    });
+  };
+
   const handleReset = () => {
     resetNewTabPrefs();
     patchSettings(
@@ -164,13 +241,14 @@ export function NewTabCustomizer({
         </button>
       </header>
 
-      <div className="ntc-tabs" role="tablist" aria-label="Customization sections">
+      <div className="ntc-tabs ntc-tabs-5" role="tablist" aria-label="Customization sections">
         {(
           [
             ['layout', 'Layout'],
             ['background', 'Backdrop'],
-            ['content', 'Hero & Search'],
+            ['content', 'Hero'],
             ['widgets', 'Widgets'],
+            ['arrange', 'Arrange'],
           ] as [DrawerTab, string][]
         ).map(([id, label]) => (
           <button
@@ -286,12 +364,58 @@ export function NewTabCustomizer({
                     className={`ntc-bg-chip ${prefs.ntBgStyle === item.id ? 'active' : ''}`}
                     onClick={() => updatePrefs({ ntBgStyle: item.id })}
                   >
-                    <span className="ntc-bg-swatch" style={{ background: item.swatch }} />
+                    <span
+                      className="ntc-bg-swatch"
+                      style={{
+                        background:
+                          item.id === 'custom-gradient'
+                            ? `linear-gradient(${prefs.ntBgAngle}deg, ${prefs.ntBgColorA}, ${prefs.ntBgColorB})`
+                            : item.swatch,
+                      }}
+                    />
                     <span>{item.label}</span>
                   </button>
                 ))}
               </div>
             </div>
+
+            {prefs.ntBgStyle === 'custom-gradient' && (
+              <div className="ntc-group ntc-panel-box">
+                <span className="ntc-label">Custom gradient colors</span>
+                <div className="ntc-color-row">
+                  <label className="ntc-color-field">
+                    <span>Start</span>
+                    <input
+                      type="color"
+                      aria-label="Gradient start color"
+                      value={prefs.ntBgColorA}
+                      onChange={e => updatePrefs({ ntBgColorA: e.target.value })}
+                    />
+                  </label>
+                  <label className="ntc-color-field">
+                    <span>End</span>
+                    <input
+                      type="color"
+                      aria-label="Gradient end color"
+                      value={prefs.ntBgColorB}
+                      onChange={e => updatePrefs({ ntBgColorB: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="ntc-slider-head">
+                  <span className="ntc-label">Angle</span>
+                  <span className="ntc-val">{prefs.ntBgAngle}°</span>
+                </div>
+                <input
+                  type="range"
+                  aria-label="Gradient angle"
+                  min={0}
+                  max={360}
+                  value={prefs.ntBgAngle}
+                  onChange={e => updatePrefs({ ntBgAngle: Number(e.target.value) })}
+                />
+              </div>
+            )}
 
             {prefs.ntBgStyle === 'theme' && (
               <div className="ntc-group">
@@ -310,6 +434,37 @@ export function NewTabCustomizer({
                 </div>
               </div>
             )}
+
+            <div className="ntc-group">
+              <span className="ntc-label">Texture pattern overlay</span>
+              <div className="ntc-seg ntc-seg-4">
+                {(['none', 'dots', 'grid', 'diagonal'] as NewTabBgPattern[]).map(pattern => (
+                  <button
+                    key={pattern}
+                    type="button"
+                    className={prefs.ntBgPattern === pattern ? 'active' : ''}
+                    onClick={() => updatePrefs({ ntBgPattern: pattern })}
+                  >
+                    {pattern === 'diagonal' ? 'Lines' : pattern[0].toUpperCase() + pattern.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="ntc-group">
+              <div className="ntc-slider-head">
+                <span className="ntc-label">Edge vignette</span>
+                <span className="ntc-val">{prefs.ntBgVignette}%</span>
+              </div>
+              <input
+                type="range"
+                aria-label="Edge vignette"
+                min={0}
+                max={80}
+                value={prefs.ntBgVignette}
+                onChange={e => updatePrefs({ ntBgVignette: Number(e.target.value) })}
+              />
+            </div>
 
             <div className="ntc-group">
               <span className="ntc-label">Custom wallpaper image</span>
@@ -340,7 +495,37 @@ export function NewTabCustomizer({
             </div>
 
             {prefs.ntWallpaperDataUrl && (
-              <>
+              <div className="ntc-group ntc-panel-box">
+                <div className="ntc-group">
+                  <span className="ntc-label">Image fit</span>
+                  <div className="ntc-seg ntc-seg-2">
+                    {(['cover', 'contain'] as NewTabBgFit[]).map(fit => (
+                      <button
+                        key={fit}
+                        type="button"
+                        className={prefs.ntBgFit === fit ? 'active' : ''}
+                        onClick={() => updatePrefs({ ntBgFit: fit })}
+                      >
+                        {fit[0].toUpperCase() + fit.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="ntc-group">
+                  <span className="ntc-label">Focus position</span>
+                  <div className="ntc-seg">
+                    {(['top', 'center', 'bottom'] as NewTabBgPosition[]).map(pos => (
+                      <button
+                        key={pos}
+                        type="button"
+                        className={prefs.ntBgPosition === pos ? 'active' : ''}
+                        onClick={() => updatePrefs({ ntBgPosition: pos })}
+                      >
+                        {pos[0].toUpperCase() + pos.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="ntc-group">
                   <div className="ntc-slider-head">
                     <span className="ntc-label">Wallpaper blur</span>
@@ -369,7 +554,35 @@ export function NewTabCustomizer({
                     onChange={e => updatePrefs({ ntWallpaperDim: Number(e.target.value) })}
                   />
                 </div>
-              </>
+                <div className="ntc-group">
+                  <div className="ntc-slider-head">
+                    <span className="ntc-label">Brightness</span>
+                    <span className="ntc-val">{prefs.ntBgBrightness}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Wallpaper brightness"
+                    min={40}
+                    max={140}
+                    value={prefs.ntBgBrightness}
+                    onChange={e => updatePrefs({ ntBgBrightness: Number(e.target.value) })}
+                  />
+                </div>
+                <div className="ntc-group">
+                  <div className="ntc-slider-head">
+                    <span className="ntc-label">Saturation</span>
+                    <span className="ntc-val">{prefs.ntBgSaturation}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Wallpaper saturation"
+                    min={0}
+                    max={180}
+                    value={prefs.ntBgSaturation}
+                    onChange={e => updatePrefs({ ntBgSaturation: Number(e.target.value) })}
+                  />
+                </div>
+              </div>
             )}
 
             <div className="ntc-group">
@@ -593,7 +806,7 @@ export function NewTabCustomizer({
           <>
             <DrawerSwitch
               label="Clock & daily focus"
-              hint="Displays live local time and editable daily goal."
+              hint={NEW_TAB_WIDGET_META.clock.hint}
               checked={prefs.showStartClock}
               onChange={showStartClock => updatePrefs({ showStartClock })}
             />
@@ -624,21 +837,75 @@ export function NewTabCustomizer({
 
             <DrawerSwitch
               label="Pomodoro Focus timer"
+              hint={NEW_TAB_WIDGET_META.focus.hint}
               checked={prefs.showStartFocus}
               onChange={showStartFocus => updatePrefs({ showStartFocus })}
             />
             <DrawerSwitch
               label="Quick scratchpad"
-              hint="Auto-saved private note pad."
+              hint={NEW_TAB_WIDGET_META.scratchpad.hint}
               checked={prefs.showStartScratchpad}
               onChange={showStartScratchpad => updatePrefs({ showStartScratchpad })}
             />
             <DrawerSwitch
-              label="Clipboard snippets card"
-              hint="One-click copy for saved commands & code."
+              label="Clipboard snippets"
+              hint={NEW_TAB_WIDGET_META.snippets.hint}
               checked={prefs.ntShowSnippets}
               onChange={ntShowSnippets => updatePrefs({ ntShowSnippets })}
             />
+            <DrawerSwitch
+              label="Quick checklist"
+              hint={NEW_TAB_WIDGET_META.checklist.hint}
+              checked={prefs.ntShowChecklist}
+              onChange={ntShowChecklist => updatePrefs({ ntShowChecklist })}
+            />
+            <DrawerSwitch
+              label="World clock"
+              hint={NEW_TAB_WIDGET_META.worldclock.hint}
+              checked={prefs.ntShowWorldClock}
+              onChange={ntShowWorldClock => updatePrefs({ ntShowWorldClock })}
+            />
+            {prefs.ntShowWorldClock && (
+              <div className="ntc-group ntc-panel-box">
+                <span className="ntc-label">Pinned time zones ({prefs.ntWorldClocks.length}/6)</span>
+                <div className="ntc-zone-chips">
+                  {WORLD_CLOCK_ZONES.map(zone => {
+                    const active = prefs.ntWorldClocks.includes(zone.tz);
+                    return (
+                      <button
+                        key={zone.tz}
+                        type="button"
+                        className={`ntc-zone-chip ${active ? 'active' : ''}`}
+                        onClick={() => toggleWorldClock(zone.tz)}
+                      >
+                        {zone.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            <DrawerSwitch
+              label="Workspace snapshot"
+              hint={NEW_TAB_WIDGET_META.stats.hint}
+              checked={prefs.ntShowStats}
+              onChange={ntShowStats => updatePrefs({ ntShowStats })}
+            />
+            <DrawerSwitch
+              label="Reading list peek"
+              hint={NEW_TAB_WIDGET_META.reading.hint}
+              checked={prefs.ntShowReading}
+              onChange={ntShowReading => updatePrefs({ ntShowReading })}
+            />
+            <DrawerSwitch
+              label="Daily focus prompt"
+              hint={NEW_TAB_WIDGET_META.quote.hint}
+              checked={prefs.ntShowQuote}
+              onChange={ntShowQuote => updatePrefs({ ntShowQuote })}
+            />
+
+            <hr className="ntc-divider" />
+
             <DrawerSwitch
               label="Pinned bookmarks list"
               checked={state.settings.showBookmarks}
@@ -654,6 +921,140 @@ export function NewTabCustomizer({
               checked={prefs.zenMode}
               onChange={zenMode => updatePrefs({ zenMode })}
             />
+          </>
+        )}
+
+        {tab === 'arrange' && (
+          <>
+            <div className="ntc-group">
+              <span className="ntc-label">Page sections order</span>
+              <small className="ntc-hint">Reorder or hide major blocks on your New Tab page.</small>
+              <div className="ntc-order-list">
+                {prefs.ntSectionOrder.map((id, idx) => {
+                  const visible = !prefs.ntHiddenSections.includes(id);
+                  return (
+                    <div key={id} className={`ntc-order-row ${visible ? '' : 'dim'}`}>
+                      <div className="ntc-order-arrows">
+                        <button
+                          type="button"
+                          aria-label={`Move ${SECTION_META[id].label} up`}
+                          disabled={idx === 0}
+                          onClick={() =>
+                            updatePrefs({ ntSectionOrder: moveOrderItem(prefs.ntSectionOrder, idx, -1) })
+                          }
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move ${SECTION_META[id].label} down`}
+                          disabled={idx === prefs.ntSectionOrder.length - 1}
+                          onClick={() =>
+                            updatePrefs({ ntSectionOrder: moveOrderItem(prefs.ntSectionOrder, idx, 1) })
+                          }
+                        >
+                          ↓
+                        </button>
+                      </div>
+                      <div className="ntc-order-label">
+                        <strong>{SECTION_META[id].label}</strong>
+                        <small>{SECTION_META[id].hint}</small>
+                      </div>
+                      <button
+                        type="button"
+                        className={`toggle ${visible ? 'on' : ''}`}
+                        role="switch"
+                        aria-label={`Show ${SECTION_META[id].label}`}
+                        aria-checked={visible}
+                        onClick={() => toggleSection(id)}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="ntc-group">
+              <span className="ntc-label">Widget grid columns</span>
+              <div className="ntc-seg ntc-seg-4">
+                {(['auto', '1', '2', '3'] as NewTabWidgetColumns[]).map(cols => (
+                  <button
+                    key={cols}
+                    type="button"
+                    className={prefs.ntWidgetColumns === cols ? 'active' : ''}
+                    onClick={() => updatePrefs({ ntWidgetColumns: cols })}
+                  >
+                    {cols === 'auto' ? 'Auto' : `${cols} col`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="ntc-group">
+              <span className="ntc-label">Widget spacing</span>
+              <div className="ntc-seg">
+                {(['compact', 'normal', 'relaxed'] as NewTabWidgetGap[]).map(gap => (
+                  <button
+                    key={gap}
+                    type="button"
+                    className={prefs.ntWidgetGap === gap ? 'active' : ''}
+                    onClick={() => updatePrefs({ ntWidgetGap: gap })}
+                  >
+                    {gap[0].toUpperCase() + gap.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="ntc-group">
+              <span className="ntc-label">Widget order &amp; visibility</span>
+              <div className="ntc-order-list">
+                {prefs.ntWidgetOrder.map((id, idx) => {
+                  const enabled = isWidgetEnabled(id, prefs);
+                  return (
+                    <div key={id} className={`ntc-order-row ${enabled ? '' : 'dim'}`}>
+                      <div className="ntc-order-arrows">
+                        <button
+                          type="button"
+                          aria-label={`Move ${NEW_TAB_WIDGET_META[id].label} up`}
+                          disabled={idx === 0}
+                          onClick={() =>
+                            updatePrefs({ ntWidgetOrder: moveOrderItem(prefs.ntWidgetOrder, idx, -1) })
+                          }
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move ${NEW_TAB_WIDGET_META[id].label} down`}
+                          disabled={idx === prefs.ntWidgetOrder.length - 1}
+                          onClick={() =>
+                            updatePrefs({ ntWidgetOrder: moveOrderItem(prefs.ntWidgetOrder, idx, 1) })
+                          }
+                        >
+                          ↓
+                        </button>
+                      </div>
+                      <div className="ntc-order-label">
+                        <strong>{NEW_TAB_WIDGET_META[id].label}</strong>
+                      </div>
+                      <button
+                        type="button"
+                        className={`toggle ${enabled ? 'on' : ''}`}
+                        role="switch"
+                        aria-label={`Show ${NEW_TAB_WIDGET_META[id].label}`}
+                        aria-checked={enabled}
+                        onClick={() => updatePrefs(widgetTogglePatch(id, !enabled))}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </>
         )}
       </div>
