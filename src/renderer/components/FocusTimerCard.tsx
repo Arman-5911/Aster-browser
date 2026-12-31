@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useBrowserPrefs } from '../features/settings/browserPrefs';
+import { copySnippetText, useBrowserPrefs } from '../features/settings/browserPrefs';
 
 function formatClock(now: Date, use24h: boolean): string {
   return now.toLocaleTimeString(undefined, {
@@ -55,15 +55,6 @@ export function StartSpecialWidgets({ notify }: { notify: (message: string) => v
   ) {
     return null;
   }
-
-  const copySnippet = async (title: string, content: string) => {
-    try {
-      await navigator.clipboard.writeText(content);
-      notify(`Copied "${title}"`);
-    } catch {
-      notify('Could not access clipboard');
-    }
-  };
 
   return (
     <section className="start-special-grid" aria-label="Workspace widgets">
@@ -144,7 +135,7 @@ export function StartSpecialWidgets({ notify }: { notify: (message: string) => v
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => void copySnippet(s.title, s.content)}
+                  onClick={() => void copySnippetText(s.title, s.content, notify)}
                   title={s.content}
                 >
                   <strong>{s.title}</strong>

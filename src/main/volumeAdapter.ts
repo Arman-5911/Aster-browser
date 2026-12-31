@@ -29,7 +29,7 @@ export function bindVolumePopup(popup:BrowserWindow,target:WebContents,origin:st
   }).finally(()=>{binding.pending--;});binding.queue=operation;return operation;
  });}
  const binding={popup:popup.webContents,target,origin,url:target.getURL(),queue:Promise.resolve() as Promise<unknown>,pending:0,host:undefined as BrowserWindow|undefined};bindings.set(popup.webContents.id,binding);
- const id=popup.webContents.id;let stopped=false;const stop=()=>{if(stopped)return;stopped=true;bindings.delete(id);const host=binding.host;binding.host=undefined;if(host&&!host.isDestroyed())host.destroy();target.removeListener('destroyed',close);target.removeListener('did-start-navigation',navigation);};
+ const id=popup.webContents.id;let stopped=false;const stop=()=>{if(stopped)return;stopped=true;bindings.delete(id);const host=binding.host;binding.host=undefined;if(host&&!host.isDestroyed()){const isolated=host.webContents.session;host.destroy();void isolated.clearStorageData().catch(()=>undefined);void isolated.clearCache().catch(()=>undefined);}target.removeListener('destroyed',close);target.removeListener('did-start-navigation',navigation);};
  const close=()=>{stop();if(!popup.isDestroyed())popup.destroy();};const navigation=(_event:unknown,_url:string,_inPlace:boolean,isMainFrame:boolean)=>{if(isMainFrame)close();};
  popup.once('close',stop);popup.once('closed',stop);popup.webContents.once('destroyed',stop);popup.webContents.on('will-navigate',close);popup.webContents.once('render-process-gone',close);target.once('destroyed',close);target.on('did-start-navigation',navigation);
 }

@@ -127,7 +127,17 @@ export class Repository {
   saveLearning(scope:string,value:Learning){this.db.prepare('INSERT OR REPLACE INTO learning VALUES(?,?)').run(scope,JSON.stringify(learningSchema.parse(value)));}
   aiCache(scope:string,signature:string):string|undefined{const row=this.db.prepare('SELECT answer FROM ai_cache WHERE workspace_id=? AND signature=?').get(scope,signature);return row?String(row.answer):undefined;}
   aiCacheCount(scope:string){return Number(this.db.prepare('SELECT COUNT(*) AS count FROM ai_cache WHERE workspace_id=?').get(scope)?.count??0);}
-  saveAICache(scope:string,signature:string,answer:string){this.db.prepare('INSERT OR REPLACE INTO ai_cache VALUES(?,?,?,?)').run(scope,signature,answer,Date.now());this.db.prepare('DELETE FROM ai_cache WHERE workspace_id=? AND signature NOT IN (SELECT signature FROM ai_cache WHERE workspace_id=? ORDER BY created_at DESC LIMIT 20)').run(scope,scope);}
+  saveAICache(scope:string,signature:string,answer:string){
+    this.db.exec('BEGIN IMMEDIATE;');
+    try {
+      this.db.prepare('INSERT OR REPLACE INTO ai_cache VALUES(?,?,?,?)').run(scope,signature,answer,Date.now());
+      this.db.prepare('DELETE FROM ai_cache WHERE workspace_id=? AND signature NOT IN (SELECT signature FROM ai_cache WHERE workspace_id=? ORDER BY created_at DESC LIMIT 20)').run(scope,scope);
+      this.db.exec('COMMIT;');
+    } catch (error) {
+      try { this.db.exec('ROLLBACK;'); } catch { /* transaction may already be inactive */ }
+      throw error;
+    }
+  }
   clearAICache(scope:string){this.db.prepare('DELETE FROM ai_cache WHERE workspace_id=?').run(scope);}
   integrityCheck(): { ok: boolean; detail: string } {
     const row = this.db.prepare('PRAGMA integrity_check').get() as { integrity_check?: string } | undefined;

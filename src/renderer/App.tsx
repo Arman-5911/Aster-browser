@@ -121,6 +121,14 @@ function loadCollapsedGroups(): Record<string, boolean> {
   }
 }
 
+function persistCollapsedGroups(next: Record<string, boolean>) {
+  try {
+    localStorage.setItem(SIDEBAR_COLLAPSE_KEY, JSON.stringify(next));
+  } catch (err) {
+    console.warn('Could not persist sidebar group state:', err);
+  }
+}
+
 export function App() {
   const {state,error,setState,setError}=useBrowser();
   const [address,setAddress]=useState(''); const addressRef=useRef<HTMLInputElement>(null);
@@ -144,7 +152,7 @@ export function App() {
     if(owner&&collapsedGroups[owner.id]){
       const next={...collapsedGroups,[owner.id]:false};
       setCollapsedGroups(next);
-      try{localStorage.setItem(SIDEBAR_COLLAPSE_KEY,JSON.stringify(next));}catch{}
+      persistCollapsedGroups(next);
     }
   },[state?.panel]);
   useEffect(()=>{
@@ -211,7 +219,7 @@ export function App() {
   const toggleGroup=(groupId:string)=>{
     setCollapsedGroups(prev=>{
       const next={...prev,[groupId]:!prev[groupId]};
-      try{localStorage.setItem(SIDEBAR_COLLAPSE_KEY,JSON.stringify(next));}catch{}
+      persistCollapsedGroups(next);
       return next;
     });
   };

@@ -107,7 +107,7 @@ export class PrivacyService{
         const request=Request.fromRawDetails({url:details.url,sourceUrl:source,type:(requestType[details.resourceType]??'other') as 'script'});
         if(this.trackers?.match(request).match)reason='trackersBlocked';else if(this.ads?.match(request).match)reason='adsBlocked';
       }
-      if(reason&&stats){stats[reason]++;const hostname=new URL(details.url).hostname;if(!stats.blockedDomains.includes(hostname)&&stats.blockedDomains.length<30)stats.blockedDomains.push(hostname);}
+      if(reason&&stats){stats[reason]++;try{const hostname=new URL(details.url).hostname;if(hostname&&!stats.blockedDomains.includes(hostname)&&stats.blockedDomains.length<30)stats.blockedDomains.push(hostname);}catch{/* ignore malformed URL hostname */}}
       this.recorder.start(details.webContentsId??-1,details.id,details.url,details.method,details.resourceType,!!reason);
       if(!reason)this.requests.set(details.id,{wcId:(details.webContentsId??-1),thirdParty,source,scope,mode});this.notify();callback({cancel:!!reason});
     });

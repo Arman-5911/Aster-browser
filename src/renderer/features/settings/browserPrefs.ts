@@ -277,3 +277,12 @@ export function resolveCustomSearchInput(input: string, engines: CustomSearchEng
     return null;
   }
 }
+
+export async function copySnippetText(title: string, content: string, notify: (message: string) => void): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(content);
+    notify(`Copied "${title}"`);
+  } catch {
+    notify('Could not access clipboard');
+  }
+}

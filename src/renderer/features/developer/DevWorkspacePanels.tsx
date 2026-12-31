@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
-import { convertHexColor } from '../../../shared/devTools';
-import { isHttpUrl } from '../../../shared/format';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { contrastRatio } from '../../../shared/devTools';
+import { isWebUrl } from '../../../shared/navigation';
 import { send } from '../../store';
 
 type RequestHistoryItem = {
@@ -33,23 +33,6 @@ const DEV_DOCS: DevDocItem[] = [
 
 const SCRATCHPAD_KEY = 'aster-dev-docs-scratchpad';
 
-function relativeLuminance(hex: string): number {
-  const { r, g, b } = convertHexColor(hex);
-  const channel = (v: number) => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  };
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-}
-
-function contrastRatio(fg: string, bg: string): number {
-  const l1 = relativeLuminance(fg);
-  const l2 = relativeLuminance(bg);
-  const lighter = Math.max(l1, l2);
-  const darker = Math.min(l1, l2);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
 export function RequestSandbox() {
   const [method, setMethod] = useState<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'>('GET');
   const [url, setUrl] = useState('https://httpbin.org/get');
@@ -62,11 +45,18 @@ export function RequestSandbox() {
   const [respHeaders, setRespHeaders] = useState<string[]>([]);
   const [respBody, setRespBody] = useState('');
   const [history, setHistory] = useState<RequestHistoryItem[]>([]);
+  const activeControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      activeControllerRef.current?.abort();
+    };
+  }, []);
 
   const execute = async () => {
     const trimmed = url.trim();
-    if (!isHttpUrl(trimmed)) {
-      setError('Enter an HTTP or HTTPS URL.');
+    if (!isWebUrl(trimmed)) {
+      setError('Enter a valid HTTP or HTTPS URL without embedded credentials.');
       return;
     }
     let headers: Record<string, string> = {};
@@ -77,7 +67,9 @@ export function RequestSandbox() {
           throw new Error('Headers must be a JSON object.');
         }
         headers = Object.fromEntries(
-          Object.entries(parsed as Record<string, unknown>).map(([k, v]) => [k, String(v)]),
+          Object.entries(parsed as Record<string, unknown>)
+            .filter(([k]) => !['__proto__', 'constructor', 'prototype'].includes(k))
+            .map(([k, v]) => [k, String(v)]),
         );
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Invalid headers JSON.');
@@ -85,6 +77,7 @@ export function RequestSandbox() {
       }
     }
 
+    activeControllerRef.current?.abort();
     setBusy(true);
     setError('');
     setStatus(null);
@@ -93,6 +86,7 @@ export function RequestSandbox() {
     setRespBody('');
     const started = performance.now();
     const controller = new AbortController();
+    activeControllerRef.current = controller;
     const timer = setTimeout(() => controller.abort(), 15_000);
     try {
       const hasBody = !['GET', 'DELETE'].includes(method) && bodyRaw.trim().length > 0;
@@ -150,7 +144,10 @@ export function RequestSandbox() {
       );
     } finally {
       clearTimeout(timer);
-      setBusy(false);
+      if (activeControllerRef.current === controller) {
+        activeControllerRef.current = null;
+        setBusy(false);
+      }
     }
   };
 

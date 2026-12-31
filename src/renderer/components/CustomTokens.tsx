@@ -1,28 +1,14 @@
 import { useLayoutEffect } from 'react';
+import { convertHexColor, contrastText, hexSoftTint } from '../../shared/devTools';
 import { useBrowserPrefs, type UiFontChoice, type UiRadiusChoice } from '../features/settings/browserPrefs';
 
-function hexToRgb(hex: string): [number, number, number] | null {
-  const match = /^#([0-9a-fA-F]{6})$/.exec(hex.trim());
-  if (!match) return null;
-  const n = parseInt(match[1], 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function contrastText(hex: string): string {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return '#ffffff';
-  const [r, g, b] = rgb.map(v => {
-    const s = v / 255;
-    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-  });
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return lum > 0.42 ? '#0e1318' : '#ffffff';
-}
-
-function softTint(hex: string): string {
-  const rgb = hexToRgb(hex);
-  if (!rgb) return 'var(--accent-soft)';
-  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.16)`;
+function isValidHex6(value: string): boolean {
+  try {
+    convertHexColor(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const FONT_STACKS: Record<UiFontChoice, string> = {
@@ -44,9 +30,9 @@ export function CustomTokens() {
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    if (prefs.customAccentHex && hexToRgb(prefs.customAccentHex)) {
+    if (prefs.customAccentHex && isValidHex6(prefs.customAccentHex)) {
       root.style.setProperty('--accent', prefs.customAccentHex);
-      root.style.setProperty('--accent-soft', softTint(prefs.customAccentHex));
+      root.style.setProperty('--accent-soft', hexSoftTint(prefs.customAccentHex, 0.16));
       root.style.setProperty('--on-accent', contrastText(prefs.customAccentHex));
     } else {
       root.style.removeProperty('--accent');

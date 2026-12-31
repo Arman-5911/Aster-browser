@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import {
+  copySnippetText,
   useBrowserPrefs,
   type DevSnippet,
   type UiFontChoice,
@@ -57,15 +58,6 @@ export function SpecialFeaturesPanel({ notify }: { notify: (message: string) => 
     setSnippetTitle('');
     setSnippetContent('');
     notify('Snippet saved');
-  };
-
-  const copySnippet = async (snippet: DevSnippet) => {
-    try {
-      await navigator.clipboard.writeText(snippet.content);
-      notify(`Copied "${snippet.title}"`);
-    } catch {
-      notify('Could not access clipboard');
-    }
   };
 
   const visibleSnippets = prefs.snippets.filter(s =>
@@ -279,7 +271,7 @@ export function SpecialFeaturesPanel({ notify }: { notify: (message: string) => 
                 <small className="sc-snippet-code">{snippet.content}</small>
               </div>
               <div className="sc-btn-row">
-                <button type="button" onClick={() => void copySnippet(snippet)}>Copy</button>
+                <button type="button" onClick={() => void copySnippetText(snippet.title, snippet.content, notify)}>Copy</button>
                 <button
                   type="button"
                   onClick={() =>

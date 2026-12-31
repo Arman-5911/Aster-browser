@@ -18,6 +18,7 @@ function sendJson(res: VercelResponse, status: number, body: unknown) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
   res.end(JSON.stringify(body));
 }
 
@@ -26,6 +27,10 @@ async function readJsonBody(req: VercelRequest): Promise<unknown> {
     if (typeof req.body === 'string') {
       if (Buffer.byteLength(req.body, 'utf8') > AI_MAX_BODY_BYTES) throw new Error('PAYLOAD_TOO_LARGE');
       return JSON.parse(req.body);
+    }
+    const serialized = JSON.stringify(req.body);
+    if (serialized && Buffer.byteLength(serialized, 'utf8') > AI_MAX_BODY_BYTES) {
+      throw new Error('PAYLOAD_TOO_LARGE');
     }
     return req.body;
   }

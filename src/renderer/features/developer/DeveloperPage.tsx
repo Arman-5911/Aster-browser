@@ -357,7 +357,7 @@ export function DeveloperPage({ state }: { state: Snapshot }) {
             <button disabled={!website}>Apply viewport</button>
             <button type="button" onClick={() => { setWidth(height); setHeight(width); }}>Rotate dimensions</button>
           </form>
-          <p className="page-subtitle">Physical target preview: {width * dpr} × {height * dpr} px at {dpr}x DPR.</p>
+          <p className="page-subtitle">Physical target reference: {width * dpr} × {height * dpr} px at {dpr}x DPR (Apply viewport resizes CSS width/height).</p>
         </>
       )}
 

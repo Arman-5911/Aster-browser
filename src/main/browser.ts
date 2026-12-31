@@ -148,7 +148,6 @@ export class BrowserController {
       if(tab.state.floating){tab.view.setVisible(!this.studyBlocked(tab.state.url,tab.state.workspaceId)&&!this.privacy.prompts(this.ownedIds()).length);continue;}
       const index=isSplit?split.tabs.indexOf(tab.state.id):tab.state.id===this.activeId?0:-1;
       const rect=rects[Math.max(0,index)];
-      tab.view.setBounds({x:left+rect.x,y:chromeHeight+(isSplit?SPLIT_BAR_HEIGHT+PANE_HEADER_HEIGHT:0)+rect.y,width:Math.max(0,rect.width),height:Math.max(0,rect.height-(isSplit?PANE_HEADER_HEIGHT:0))});
       if(tab.responsive&&!isSplit){
         const availableWidth=Math.max(1,width-left-right-24),availableHeight=Math.max(1,height-chromeHeight-54);
         const scale=Math.min(1,availableWidth/tab.responsive.width,availableHeight/tab.responsive.height);
@@ -156,7 +155,10 @@ export class BrowserController {
         tab.view.setBounds({x:left+Math.floor((width-left-right-previewWidth)/2),y:chromeHeight+48,width:previewWidth,height:previewHeight});
         const key=JSON.stringify({...tab.responsive,scale});
         if(tab.emulationKey!==key){tab.view.webContents.enableDeviceEmulation({screenPosition:'desktop',screenSize:tab.responsive,viewPosition:{x:0,y:0},deviceScaleFactor:1,viewSize:tab.responsive,scale});tab.emulationKey=key;}
-      }else if(tab.emulationKey){tab.view.webContents.disableDeviceEmulation();tab.emulationKey=undefined;}
+      }else{
+        tab.view.setBounds({x:left+rect.x,y:chromeHeight+(isSplit?SPLIT_BAR_HEIGHT+PANE_HEADER_HEIGHT:0)+rect.y,width:Math.max(0,rect.width),height:Math.max(0,rect.height-(isSplit?PANE_HEADER_HEIGHT:0))});
+        if(tab.emulationKey){tab.view.webContents.disableDeviceEmulation();tab.emulationKey=undefined;}
+      }
       tab.view.setVisible(index>=0&&tab.state.workspaceId===this.workspaceId&&this.panel==='none'&&!tab.state.error&&!this.splitDragging&&!this.recoveryPending()&&!this.privacy.prompts(this.ownedIds()).length);
     }
   }
@@ -231,7 +233,7 @@ export class BrowserController {
     return view;
   }
   private loadEpoch=new WeakMap<LiveTab,number>();
-  private loadWithExtensions(tab:LiveTab,url:string){const wc=tab.view!.webContents,epoch=(this.loadEpoch.get(tab)??0)+1;this.loadEpoch.set(tab,epoch);const ready=this.workspace(tab.state.workspaceId).temporary?Promise.resolve():this.extensions?.attach(tab.state.workspaceId,wc.session)??Promise.resolve();void ready.then(()=>{if(!wc.isDestroyed()&&tab.view?.webContents===wc&&this.loadEpoch.get(tab)===epoch&&tab.state.url===url)return wc.loadURL(url);}).catch(()=>{});}
+  private loadWithExtensions(tab:LiveTab,url:string){const wc=tab.view!.webContents,epoch=(this.loadEpoch.get(tab)??0)+1;this.loadEpoch.set(tab,epoch);const ready=this.workspace(tab.state.workspaceId).temporary?Promise.resolve():this.extensions?.attach(tab.state.workspaceId,wc.session)??Promise.resolve();void ready.then(()=>{if(!wc.isDestroyed()&&tab.view?.webContents===wc&&this.loadEpoch.get(tab)===epoch&&tab.state.url===url)return wc.loadURL(url);}).catch(()=>{if(!this.disposed&&this.loadEpoch.get(tab)===epoch&&tab.state.url===url){tab.state.loading=false;tab.state.error='This page could not be loaded. Check the address and your connection, then try again.';this.emit();}});}
   private navigate(tab: LiveTab, input: string) {
     this.ai.cancel();
     this.chromeHidden=false;this.sidebarCollapsed=false;
@@ -566,7 +568,7 @@ export class BrowserController {
         case 'site-data-clear': {const origin=originOf(tab.state.url);if(origin){const browsing=this.sessionFor(this.workspaceId);const cookies=await browsing.cookies.get({url:origin});for(const cookie of cookies)await browsing.cookies.remove(`${cookie.secure?'https':'http'}://${(cookie.domain??new URL(tab.state.url).hostname).replace(/^\./,'')}${cookie.path??'/'}`,cookie.name);await browsing.clearStorageData({origin,storages:['localstorage','indexdb','serviceworkers','cachestorage']});await this.refreshCookies();}break;}
       }
       this.emit(); return {ok:true};
-    } catch (error) { return {ok:false,error:error instanceof Error && /^(Download |File |Tab |Extension |AI |Study |Vault |Use an image|Use a PNG|Enter |Only HTTP|This address|Tab no longer|The prototype|Workspace |Group |Open a website|Keep at least|Saved session|Private )/.test(error.message)?error.message:'The action could not be completed. Please try again.'}; }
+    } catch (error) { return {ok:false,error:error instanceof Error && /^(Download |File |Tab |Extension |AI |Study |Vault |Audio |Backup |Invalid |Cannot |Not found|Use an image|Use a PNG|Enter |Only HTTP|This address|Tab no longer|The prototype|Workspace |Group |Open a website|Keep at least|Saved session|Private )/.test(error.message)?error.message:'The action could not be completed. Please try again.'}; }
   }
 }
 

@@ -151,11 +151,12 @@ export type RegexMatchResult = {
 
 export function testRegex(pattern: string, flags: string, text: string, limit = 200): RegexMatchResult[] {
   if (!pattern) return [];
+  const sample = text.length > 100_000 ? text.slice(0, 100_000) : text;
   const allowed = [...new Set(flags.replace(/[^gimsuyd]/g, '').split(''))].join('');
   const regex = new RegExp(pattern, allowed.includes('g') ? allowed : allowed + 'g');
   const results: RegexMatchResult[] = [];
   let match: RegExpExecArray | null;
-  while ((match = regex.exec(text)) !== null) {
+  while ((match = regex.exec(sample)) !== null) {
     results.push({
       index: match.index,
       value: match[0],
@@ -163,7 +164,7 @@ export function testRegex(pattern: string, flags: string, text: string, limit = 
     });
     if (results.length >= limit) break;
     if (match[0].length === 0) regex.lastIndex += 1;
-    if (regex.lastIndex > text.length) break;
+    if (regex.lastIndex > sample.length) break;
   }
   return results;
 }
@@ -211,6 +212,38 @@ export function convertHexColor(input: string): ColorBreakdown {
     g,
     b,
   };
+}
+
+export function relativeLuminance(hex: string): number {
+  const { r, g, b } = convertHexColor(hex);
+  const channel = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+export function contrastRatio(fg: string, bg: string): number {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+export function contrastText(hex: string): string {
+  try {
+    return relativeLuminance(hex) > 0.42 ? '#0e1318' : '#ffffff';
+  } catch {
+    return '#ffffff';
+  }
+}
+
+export function hexSoftTint(hex: string, alpha = 0.16): string {
+  try {
+    const { r, g, b } = convertHexColor(hex);
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  } catch {
+    return 'var(--accent-soft)';
+  }
 }
 
 export function formatHtmlMarkup(input: string): string {

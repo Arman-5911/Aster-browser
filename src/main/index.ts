@@ -41,7 +41,7 @@ app.whenReady().then(async () => {
       if(requested==='/wallpaper.jpg'){if(!repo?.settings().wallpaper)return new Response('Not found',{status:404});return new Response(await readFile(wallpaperPath()),{headers:{'Content-Type':'image/jpeg','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}
       const filename=path.resolve(root,'.'+requested);
       if(!filename.startsWith(root+path.sep)||!['.html','.js','.css','.svg','.png','.woff2'].includes(path.extname(filename))) return new Response('Forbidden',{status:403});
-      const mime:Record<string,string>={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.png':'image/png','.woff2':'font/woff2'};
+      const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml; charset=utf-8','.png':'image/png','.woff2':'font/woff2'};
       return new Response(await readFile(filename),{headers:{'Content-Type':mime[path.extname(filename)],'X-Content-Type-Options':'nosniff'}});
     } catch {return new Response('Not found',{status:404});}
   });
