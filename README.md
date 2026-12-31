@@ -1,82 +1,585 @@
-# Aster
+# ✦ Aster — A Browser That Feels Like Yours
 
-**Modern iOS-inspired interface:** Refreshed light/dark controls, a new start page and an original Aster app icon. Switch between Modern and Classic under Theme Studio > Presets > Interface design. See [design notes and the Figma-importable SVG](docs/IOS-REDESIGN.md).
+<p align="center">
 
-**Theme Studio + Layout Builder:** Browser menu > Customize Browser opens live presets, Liquid Glass, full-window wallpaper, toolbar reorder/hide, sidebar sizing, clean new tabs, workspace styling, undo/redo and safe `.theme.json` import/export. Advanced controls now add local video/rotating wallpapers, adaptive colors, immersive chrome, movable widgets and exact-origin website profiles (v0.6.1); see [implemented features and remaining work](docs/THEME-STUDIO.md).
+**A calmer way to browse. A more personal way to work.**
 
-A calm, local-first Chromium desktop browser. **Phases 1-7** are implemented at prototype scope (v0.7.3). The [architecture document](docs/ARCHITECTURE.md) covers the stack, security boundary, schema, folder structure, feature dependencies, wireframe and eight-phase roadmap. See the [Phase 7 completion report](docs/PHASE-7.md) for controls, validation and limitations.
+A local-first Chromium desktop browser built around thoughtful design, privacy-conscious browsing, customization, and productivity.
 
-## Run on Windows
+[Features](#-features) · [Installation](#-getting-started) · [Architecture](#-architecture) · [Security](#-privacy--security) · [Roadmap](#-development-status)
 
-**Phase 4:** Notes, Reading List, Reading Mode (F9), Command Palette (Ctrl+K), and start-page customization are available. See [the Phase 4 report](docs/PHASE-4.md) for controls and limitations.
+</p>
 
-Install Node.js 22.12+ and npm, then run in this folder:
+---
 
-```powershell
+## ◈ Introduction
+
+Aster is a modern Chromium-based desktop browser designed to make everyday browsing feel more personal, focused, and effortless.
+
+It combines a refined iOS-inspired interface with powerful desktop browsing capabilities, customizable workspaces, advanced tab management, split-screen browsing, privacy controls, developer utilities, and optional AI-powered productivity tools.
+
+Built with Electron, Chromium, and a local-first architecture, Aster prioritizes user control, thoughtful interactions, and a clean browsing experience.
+
+**Aster isn't about adding more to your browser. It's about making everything work together beautifully.**
+
+### Product philosophy
+
+- **Personal by design** — Customize the browser around your preferences.
+- **Local-first by default** — Keep browser records and personalization on your device.
+- **Focused productivity** — Organize browsing into workspaces, sessions, and layouts.
+- **Privacy-conscious** — Provide meaningful controls over browsing data and website permissions.
+- **Thoughtful engineering** — Keep security boundaries explicit and functionality testable.
+
+---
+
+## ✨ Features
+
+### 01. Modern Interface & Theme Studio
+
+<sup>Make the browser feel like your own.</sup>
+
+Aster introduces an iOS-inspired interface with carefully designed light and dark appearances.
+
+- Modern and Classic interface presets.
+- Original Aster application icon.
+- Liquid Glass-inspired visual styling.
+- Adaptive accent colors.
+- Full-window wallpapers.
+- Local video and rotating wallpapers.
+- Movable widgets.
+- Customizable toolbar ordering and visibility.
+- Adjustable sidebar dimensions.
+- Workspace-specific appearance.
+- Immersive browser chrome.
+- Exact-origin website appearance profiles.
+- Live theme previews.
+- Undo and redo.
+- Safe `.theme.json` import and export.
+
+**Explore:** [iOS Redesign](docs/IOS-REDESIGN.md) · [Theme Studio](docs/THEME-STUDIO.md)
+
+### 02. Advanced Tab Management
+
+<sup>Stay organized without losing context.</sup>
+
+- Multiple browsing tabs.
+- Drag-and-drop tab reordering.
+- Pinned and unpinned tab regions.
+- Tab duplication.
+- Tab muting.
+- Recently closed tab restoration.
+- Vertical tab navigation.
+- Sidebar tab search.
+- Named tab groups with colors.
+- Independent workspaces.
+- Floating website windows.
+- Always-on-top floating windows.
+- Keyboard-driven tab navigation.
+
+### 03. Workspaces & Split View
+
+<sup>Separate your browsing. Connect your workflow.</sup>
+
+Aster provides workspace-based browsing with separate website storage and organization.
+
+**Workspaces**
+- Create named workspaces.
+- Organize tabs into color-coded groups.
+- Isolate cookies, bookmarks, and history between workspaces.
+- Restore workspace sessions.
+- Search tabs from the sidebar.
+
+**Split View**
+
+Choose from:
+- Two-column layout.
+- Two-row layout.
+- Three-pane layout.
+- Grid layout.
+- Adjustable split dividers.
+- Independent tab selection per pane.
+
+**Floating Windows**
+
+Move website tabs into separate floating windows and dock the same live page back into the browser.
+
+### 04. Privacy & Browsing Protection
+
+<sup>Meaningful controls. Transparent behavior.</sup>
+
+- Standard, Strict, and Off filtering modes.
+- Bundled EasyList and EasyPrivacy rules.
+- Tracker and matching advertising request blocking.
+- Targeted YouTube player protection.
+- Per-site filtering controls.
+- Website permission management.
+- Cookie metadata inspection.
+- Cookie metadata clearing.
+- Private browsing windows.
+- Temporary memory-only containers.
+
+Temporary containers clear their website storage when their last tab closes. Downloaded files remain on disk.
+
+### 05. Productivity & Reading Experience
+
+<sup>Everything you need to stay focused.</sup>
+
+- Notes.
+- Reading List.
+- Reading Mode.
+- Customizable start page.
+- Saved browsing sessions.
+- Session recovery after unexpected exits.
+- Command Palette.
+- Native address-bar suggestions.
+- Local tab, bookmark, and history suggestions.
+- Configurable search provider.
+- Custom home page.
+
+**Quick access**
+
+| Feature | Shortcut |
+|---|---|
+| Command Palette | `Ctrl + K` |
+| Reading Mode | `F9` |
+| New Tab | `Ctrl + T` |
+| New Private Window | `Ctrl + Shift + N` |
+| Split View | `Ctrl + Shift + S` |
+
+### 06. Developer Tools
+
+<sup>Built-in utilities for development workflows.</sup>
+
+Available through Browser Menu → Developer Tools:
+
+- Opt-in API request inspector.
+- Chromium DevTools.
+- Local JSON formatting.
+- Viewport screenshot capture.
+- PNG save and copy.
+- Responsive CSS viewport previews.
+
+### 07. AI Assistant, Research & Study
+
+<sup>Optional intelligence. User-controlled execution.</sup>
+
+Aster integrates optional AI capabilities without requiring a default cloud AI provider.
+
+Available features:
+
+- Compatible chat API configuration.
+- Local Ollama model support.
+- Page text capture.
+- Selected text capture.
+- Editable prompt context.
+- Full request preview before transmission.
+- Research excerpts.
+- Research annotations.
+- Flashcard creation.
+- Focus sessions.
+
+AI requests require explicit user action and transmission consent.
+
+### 08. Extensions
+
+<sup>Controlled extension support.</sup>
+
+The Extensions page provides:
+
+- Reviewed unpacked extension installation.
+- Per-workspace enable and disable controls.
+- Extension popup pages.
+- Extension options pages.
+- Extension removal.
+
+Chrome Web Store and CRX installation are not currently supported. Full Chrome extension compatibility is not guaranteed.
+
+### 09. Password Vault
+
+<sup>Additional protection for sensitive credentials.</sup>
+
+An optional password vault provides:
+
+- Separate encrypted storage file.
+- Master password protection.
+- Optional OS account unlock.
+- Explicit HTTPS autofill.
+- Timed clipboard clearing.
+
+The password vault has not undergone an independent security audit.
+
+### 10. Downloads & File Management
+
+- Native download save dialogs.
+- Download progress management.
+- Pause and resume where supported by the server.
+- Download cancellation.
+- Open completed download folders.
+- PDF and file handling.
+- Downloads remain under user control.
+
+Downloaded files are never automatically launched.
+
+---
+
+## 🚀 Getting Started
+
+### Requirements
+
+| Requirement | Version |
+|---|---|
+| Operating System | Windows |
+| Node.js | 22.12+ |
+| npm | Included with Node.js |
+| Internet | Required for initial Electron runtime download if unavailable |
+
+### Installation
+
+**1. Clone the repository**
+
+```bash
+git clone https://github.com/Arman-5911/Aster-browser.git
+```
+
+**2. Enter the project directory**
+
+```bash
+cd Aster-browser
+```
+
+**3. Install dependencies**
+
+```bash
 npm install
+```
+
+**4. Launch Aster**
+
+```bash
 npm start
 ```
 
-The first launch may download the Electron runtime. `npm start` builds the trusted local UI, main process and preload, then launches a real desktop window. No development server or debugging port is enabled during ordinary use. `npm run dev` currently runs the same build-and-launch workflow; restart after source edits.
+The first launch may download the Electron runtime.
 
-## Use
+Aster builds its trusted local UI, main process, and preload before opening a desktop window.
 
-- Enter a URL or search in the address bar. Bare domains prefer HTTPS; `localhost:3000` uses HTTP for local development.
-- Add tabs with `Ctrl+T`; close with `Ctrl+W`; restore a closed tab with `Ctrl+Shift+T`. Use `Ctrl+Tab` to cycle. Drag tabs to reorder within their pinned/unpinned region. Right-click a tab for pin, mute and duplicate controls.
-- `Ctrl+L` focuses the address bar; `Alt+Left/Right` navigates; `Ctrl+R` reloads; `Ctrl+D` bookmarks; `Ctrl+H` opens history; `Ctrl+J` opens downloads; `Ctrl+F` finds text; `Ctrl+P` prints; `F11` toggles fullscreen; `F12` opens page DevTools.
-- The menu opens settings, bookmarks, page actions and zoom. Theme, accent, list density, search provider, home page and history preference persist locally.
-- Toggle vertical tabs with the folder toolbar button. Browser menu → Workspaces & groups creates isolated workspaces and named/color-coded groups. Search tabs in the sidebar; Ctrl+B toggles it.
-- Ctrl+Shift+S opens split view. Choose two columns, two rows, three panes or a grid; select a tab in each pane and drag the dividers to resize.
-- Float a website tab through its context menu or pane arrow. Close the floating window to dock the same live page back. Always-on-top is optional.
-- Save named sessions through the Sessions page. Normal restarts restore your open workspaces; an unexpected exit offers recovery before loading websites.
-- Download links show a native save dialog. The manager supports pause, resume where the server permits, cancel, and showing completed files in their folder. It never launches downloaded files.
-- Open **Privacy & permissions** from the menu or address bar security icon. Choose Standard/Strict/Off filtering, pause filtering per site, manage site permissions and inspect or clear cookie metadata.
-- **Ctrl+Shift+N** opens a private window. **New temporary container** creates a separate memory-only workspace. Closing its last tab clears its cookies and website storage. Downloaded files remain on disk.
+Ordinary startup does not enable a development server or debugging port.
 
-## Current stability build
+### Development
 
-Version **0.7.3** fixes late database access during shutdown, startup input timing and stuck extension audio capture requests. See [release notes](release/RELEASE-NOTES.md). Close Aster and install `release/Aster Setup 0.7.3.exe`; About should display 0.7.3.
+```bash
+npm run dev
+```
 
-## Verify
+The current development command uses the same build-and-launch workflow. Restart Aster after source changes.
 
-```powershell
+---
+
+## ⌨️ Keyboard Shortcuts
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl + T` | New tab |
+| `Ctrl + W` | Close tab |
+| `Ctrl + Shift + T` | Restore closed tab |
+| `Ctrl + Tab` | Next tab |
+| `Ctrl + L` | Focus address bar |
+| `Ctrl + R` | Reload page |
+| `Ctrl + D` | Bookmark page |
+| `Ctrl + H` | Open history |
+| `Ctrl + J` | Open downloads |
+| `Ctrl + F` | Find on page |
+| `Ctrl + P` | Print page |
+| `Ctrl + B` | Toggle sidebar |
+| `Ctrl + K` | Command Palette |
+| `Ctrl + Shift + S` | Split View |
+| `Ctrl + Shift + N` | Private window |
+| `Alt + Left` | Navigate backward |
+| `Alt + Right` | Navigate forward |
+| `F9` | Reading Mode |
+| `F11` | Fullscreen |
+| `F12` | Page DevTools |
+
+---
+
+## 🏗 Architecture
+
+Aster uses Electron with Chromium for desktop browsing and a separate trusted application interface.
+
+### Core architecture
+
+| Layer | Responsibility |
+|---|---|
+| Application UI | Browser interface and user interactions |
+| Electron Main | Window lifecycle and privileged operations |
+| Preload | Restricted application bridge |
+| IPC | Validated communication between trusted processes |
+| Chromium | Website rendering and browsing |
+| SQLite | Local application records |
+| Browser Storage | Persistent website data |
+| Security Layer | Sender, origin, and payload validation |
+
+### Security boundaries
+
+- Internal application UI uses a separate session.
+- `aster://app` uses a constrained local asset handler.
+- Remote websites do not receive the application preload bridge.
+- Remote websites have no direct Node.js APIs.
+- Main-process IPC validates sender identity, frame origin, and command payloads.
+- Persistent browser storage is separated from application records.
+
+For the complete technical design, see [Architecture Documentation](docs/ARCHITECTURE.md).
+
+---
+
+## 🔐 Privacy & Security
+
+Aster follows a local-first approach.
+
+### Data storage
+
+Application records are stored in:
+
+```text
+%APPDATA%/Aster/aster.sqlite
+```
+
+Chromium website data is maintained in a separate persistent browsing partition.
+
+### Privacy commitments
+
+- No analytics configured by default.
+- No default AI provider.
+- No default cloud synchronization.
+- AI transmission is opt-in.
+- Search queries are sent to the selected search provider only when submitted.
+- Temporary containers use memory-only website storage.
+- Private browsing omits browsing history, restorable sessions, and download records from the database.
+
+### Important limitations
+
+Aster is an evolving prototype and has not undergone an independent security audit.
+
+It does not currently guarantee:
+
+- Phishing detection.
+- Fingerprinting protection.
+- Cosmetic ad hiding.
+- Full Chrome extension compatibility.
+- DRM compatibility.
+- Automatic security updates.
+- Encrypted storage for ordinary history, bookmarks, sessions, and downloads.
+
+The optional password vault uses separate encrypted storage but has also not been independently audited.
+
+**Security recommendation:** Keep Electron updated and avoid treating the current prototype as an independently verified secure browser.
+
+Read:
+- [Phase 3 Security Status](docs/PHASE-3.md)
+- [Phase 6 Security Review](docs/SECURITY-REVIEW-PHASE-6.md)
+- [Phase 6 Password Vault](docs/PHASE-6.md)
+
+---
+
+## 🧪 Testing & Quality Assurance
+
+Aster includes unit and Electron integration tests.
+
+### Run verification
+
+```bash
 npm run check
+```
+
+```bash
 npm test
+```
+
+```bash
 npm run test:e2e
 ```
 
-Unit tests cover URL safety, IPC contracts, schema migrations, SQL persistence, session validation, partition policy and split geometry. Electron integration scenarios launch Electron against a local HTTP server with temporary profiles. They cover browsing, workspaces, groups, split resizing, floating windows, saved sessions, crash recovery, actual tracker blocking, permission prompts, cookie metadata and private-session cleanup/persistence. Test screenshots are written to `test-results/`. Electron integration tests need a graphical desktop and download the runtime if it is absent.
+### Testing coverage
 
-```powershell
-npm run pack       # unpacked Windows app in release/
-npm run dist:win   # unsigned development NSIS and portable packages
+**Unit testing**
+- URL safety.
+- IPC contracts.
+- Schema migrations.
+- SQL persistence.
+- Session validation.
+- Partition policies.
+- Split geometry.
+
+**Electron integration testing**
+- Actual browser navigation.
+- Workspace management.
+- Tab groups.
+- Split resizing.
+- Floating windows.
+- Saved sessions.
+- Crash recovery.
+- Tracker blocking.
+- Permission prompts.
+- Cookie metadata.
+- Private-session cleanup and persistence.
+
+Test screenshots are generated in:
+
+```text
+test-results/
 ```
 
-Installer signing and verified updates belong to Phase 8. Aster now includes its own app icon. Do not treat unsigned development packages as a public release.
+Electron integration tests require a graphical desktop environment.
 
-## Data and security
+### Build packages
 
-Local records live in `aster.sqlite` in Electron's user-data directory (normally `%APPDATA%/Aster`). Chromium stores website data in a separate persistent browsing partition there. The internal app uses a separate session and a constrained `aster://app` asset handler. Remote pages have no preload bridge or Node APIs. The main process validates IPC sender identity, frame origin and command payloads.
+Create an unpacked Windows application:
 
-No analytics, default AI provider or cloud sync is configured. AI is opt-in, with reviewed text and explicit transmission consent. Search terms go to the selected search provider only on submission. Standard protection blocks matching ad and tracking requests and applies targeted YouTube player protection; Strict adds third-party cookie-header removal. History, bookmarks, sessions and downloads are ordinary local records, **not an encrypted vault**. Workspaces isolate cookies, bookmarks and history; restoring the same workspace in another window shares its stored website data. Temporary containers and private windows omit browsing history, restorable sessions and download records from the database; their website storage stays in memory.
+```bash
+npm run pack
+```
 
-The prototype is not independently audited. It does not provide phishing detection, fingerprinting defenses, cosmetic ad hiding, Chrome extension compatibility, DRM guarantees or automatic security updates. Keep Electron current before handling sensitive browsing. See [Phase 3 status](docs/PHASE-3.md) for current limitations and [Phase 1 status](docs/PHASE-1.md) for the original milestone.
+Create unsigned development installers and portable packages:
 
-Filter rules are bundled from EasyPrivacy and EasyList with [source attribution](resources/filters/NOTICE.md). They are not fetched during browsing. Developers can refresh them with `npm run filters:update`, then rebuild.
+```bash
+npm run dist:win
+```
 
-Phase 5 tools are under **Browser menu > Developer tools**: an opt-in API request inspector, Chromium DevTools, local JSON formatting, viewport PNG save/copy and responsive CSS viewport previews. See [Phase 5](docs/PHASE-5.md) for scope and limitations.
+Installer signing and verified updates are not yet implemented.
 
-The optional **Password vault** uses a separate encrypted file, a master password, optional OS account unlock, explicit HTTPS autofill and timed clipboard clearing. See [Phase 6](docs/PHASE-6.md) and the [internal security review](docs/SECURITY-REVIEW-PHASE-6.md). It has not been independently audited.
+---
 
-**Phase 7:** Open the browser menu, then **AI assistant**, **Research** or **Study** in the sidebar (also available through Ctrl+K). Configure an optional compatible chat API or local Ollama model. Capture page/selection text, edit it, preview the full request and click Send. Research excerpts, annotations, flashcards and focus sessions work locally; see [setup and limits](docs/PHASE-7.md).
+## 📦 Release Information
 
-**Extensions:** The Extensions sidebar page (or Ctrl+K) supports reviewed unpacked extensions, per-workspace enable/disable, popup/options pages and removal. Chrome Web Store/CRX installs and full Chrome compatibility are not supported. See [setup and limits](docs/EXTENSIONS.md).
+<badge>v0.7.3</badge> **Current stability build**
 
-## Phase 8 in progress
+The current stability build includes fixes for:
 
-The first performance slice adds a Performance tab, opt-in Memory Saver and keyboard tab navigation. Open Settings > Performance or enter `aster://performance`. See [Phase 8 status and remaining work](docs/PHASE-8.md). Sleeping pages reload; pin pages with important unsaved work.
+- Late database access during shutdown.
+- Startup input timing.
+- Stuck extension audio capture requests.
 
-Address and new-tab search fields offer native dropdown suggestions from matching open tabs, bookmarks, history and configured shortcuts. Suggestions are local, deduplicated and limited to eight HTTP(S) addresses; private containers exclude saved history/bookmarks. Selecting a suggestion uses its address; it does not switch to an existing tab. Online predicted search phrases are not enabled.
+Download the development installer from:
 
+```text
+release/Aster Setup 0.7.3.exe
+```
 
-File/PDF/download controls and compatibility details: [Files and downloads](docs/FILES-AND-DOWNLOADS.md).
+After installation, verify the version under About.
+
+See [Release Notes](release/RELEASE-NOTES.md).
+
+Unsigned development packages should not be treated as public production releases.
+
+---
+
+## 🛠 Development Status
+
+Aster follows an eight-phase development roadmap.
+
+| Phase | Scope | Status |
+|---|---|---|
+| Phase 1 | Browser foundation | Implemented |
+| Phase 2 | Core browsing capabilities | Implemented |
+| Phase 3 | Privacy and security foundation | Implemented |
+| Phase 4 | Productivity and reading | Implemented |
+| Phase 5 | Developer tools | Implemented |
+| Phase 6 | Password vault | Implemented |
+| Phase 7 | AI, Research, Study and extensions | Implemented |
+| Phase 8 | Performance and advanced browser improvements | In progress |
+
+*Implemented means prototype-level implementation, not production certification.*
+
+### Phase 8 — Performance
+
+The first performance development slice includes:
+
+- Performance settings.
+- Opt-in Memory Saver.
+- Keyboard tab navigation.
+
+Open:
+
+```text
+aster://performance
+```
+
+Sleeping pages reload when reactivated. Pin pages containing important unsaved work.
+
+Further improvements are documented in [Phase 8 Roadmap](docs/PHASE-8.md).
+
+---
+
+## 📚 Documentation
+
+| Document | Description |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Technical architecture and system design |
+| [iOS Redesign](docs/IOS-REDESIGN.md) | Interface design and SVG assets |
+| [Theme Studio](docs/THEME-STUDIO.md) | Theme customization and layout controls |
+| [Phase 1](docs/PHASE-1.md) | Original milestone |
+| [Phase 3](docs/PHASE-3.md) | Privacy and security status |
+| [Phase 4](docs/PHASE-4.md) | Productivity features |
+| [Phase 5](docs/PHASE-5.md) | Developer utilities |
+| [Phase 6](docs/PHASE-6.md) | Password vault |
+| [Phase 7](docs/PHASE-7.md) | AI, Research and Study |
+| [Phase 8](docs/PHASE-8.md) | Performance roadmap |
+| [Extensions](docs/EXTENSIONS.md) | Extension support and limitations |
+| [Files & Downloads](docs/FILES-AND-DOWNLOADS.md) | File handling and compatibility |
+| [Security Review](docs/SECURITY-REVIEW-PHASE-6.md) | Internal password vault review |
+| [Release Notes](release/RELEASE-NOTES.md) | Version history |
+
+---
+
+## 🗺 Future Direction
+
+Aster is being developed incrementally, with the next stage focused on making the browser more reliable, efficient, and ready for broader distribution.
+
+Long-term engineering priorities include:
+
+- Performance optimization and resource management.
+- More robust session recovery.
+- Improved extension compatibility.
+- Installer signing.
+- Verified application updates.
+- Further security hardening.
+- Expanded cross-platform support.
+
+These are development priorities, not claims of currently implemented functionality.
+
+---
+
+## 🤝 Contributing
+
+Contributions, bug reports, and engineering suggestions are welcome.
+
+Before submitting a change:
+
+1. Understand the existing architecture.
+2. Identify the root cause or actual requirement.
+3. Keep changes focused.
+4. Preserve security boundaries.
+5. Run the relevant checks and tests.
+6. Document meaningful behavior changes.
+
+For significant changes, open an issue before submitting a pull request.
+
+---
+
+## 📄 License
+
+See the repository's license file for applicable licensing terms.
+
+---
+
+<p align="center">
+
+# ✦ ASTER
+
+**Browse freely. Stay focused. Make it yours.**
+
+*A quieter, more personal browsing experience.*
+
+[GitHub Repository](https://github.com/Arman-5911/Aster-browser)
+
+</p>
