@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Snapshot } from '../../../shared/types';
 import { permissionLabels } from '../../../shared/privacy';
 import { send } from '../../store';
-import { Icon } from '../../components/Controls';
+import { Icon, IconButton } from '../../components/Controls';
 
 export function PermissionDialog({ state }: { state: Snapshot }) {
   const [remember, setRemember] = useState(false);
@@ -11,6 +11,12 @@ export function PermissionDialog({ state }: { state: Snapshot }) {
   return (
     <div className="modal-backdrop permission-backdrop">
       <div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="permission-title">
+        <IconButton
+          icon="close"
+          label="Dismiss and block request"
+          className="modal-close"
+          onClick={() => void send({ type: 'permission-answer', id: prompt.id, allow: false, remember: false })}
+        />
         <Icon name="shield" size={25} />
         <h2 id="permission-title">Allow website access?</h2>
         <p>

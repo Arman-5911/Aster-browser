@@ -299,8 +299,8 @@ export function SettingsCenter({
           onChange={e => setSearch(e.target.value)}
         />
         {search && (
-          <button type="button" className="sc-clear-search" onClick={() => setSearch('')}>
-            Clear
+          <button type="button" className="input-clear-btn" aria-label="Clear settings search" onClick={() => setSearch('')}>
+            <Icon name="close" size={14} />
           </button>
         )}
       </label>

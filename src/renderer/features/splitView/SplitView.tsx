@@ -56,6 +56,7 @@ export function PanePlaceholder({tab}:{tab:Tab}){
         </span>
       </div>
       {showFallback?<div className="embed-fallback-card">
+        <IconButton icon="close" label="Close preview notice" className="embed-fallback-close" onClick={()=>setShowFallback(false)}/>
         <Icon name="globe" size={30}/>
         <h2>Preview blocked by {host}</h2>
         <p>Many websites restrict embedded previews inside another web page for security. You can open it directly in a new browser tab or save it to your Aster workspace.</p>

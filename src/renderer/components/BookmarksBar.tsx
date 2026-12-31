@@ -1,5 +1,6 @@
 import type { Panel, Snapshot } from '../../shared/types';
 import { Icon, SiteMark } from './Controls';
+import { updateBrowserPrefs } from '../features/settings/browserPrefs';
 
 export function BookmarksBar({
   state,
@@ -30,14 +31,25 @@ export function BookmarksBar({
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        className="bookmarks-bar-more"
-        onClick={() => openPanel('bookmarks')}
-      >
-        <Icon name="star" size={12} />
-        <span>All bookmarks</span>
-      </button>
+      <div className="bookmarks-bar-actions">
+        <button
+          type="button"
+          className="bookmarks-bar-more"
+          onClick={() => openPanel('bookmarks')}
+        >
+          <Icon name="star" size={12} />
+          <span>All bookmarks</span>
+        </button>
+        <button
+          type="button"
+          className="bar-close-btn"
+          aria-label="Hide bookmarks bar"
+          title="Hide bookmarks bar"
+          onClick={() => updateBrowserPrefs({ showBookmarksBar: false })}
+        >
+          <Icon name="close" size={13} />
+        </button>
+      </div>
     </nav>
   );
 }

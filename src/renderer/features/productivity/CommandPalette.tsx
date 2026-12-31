@@ -4,6 +4,7 @@ import type { Command } from '../../../shared/schema';
 import { WORKSPACE_PRESETS, type WorkspacePreset } from '../../../shared/presets';
 import { displayDomain } from '../../../shared/format';
 import { send } from '../../store';
+import { IconButton } from '../../components/Controls';
 import { resolveCustomSearchInput, useBrowserPrefs } from '../settings/browserPrefs';
 
 interface PaletteEntry {
@@ -161,35 +162,58 @@ export function CommandPalette({ state }: { state: Snapshot }) {
 
   return (
     <div className="command-palette">
-      <h1>Command palette</h1>
-      <p className="page-subtitle">
-        Jump to tabs, workspaces, bookmarks, presets, developer tools, or run @mdn / @gh / @npm searches.
-      </p>
-      <input
-        autoFocus
-        aria-label="Command search"
-        role="combobox"
-        aria-expanded="true"
-        aria-controls="command-results"
-        aria-activedescendant={`command-${index}`}
-        value={query}
-        placeholder="Type a command, URL, tab, or @mdn query..."
-        onChange={e => {
-          setQuery(e.target.value);
-          setSelected(0);
-        }}
-        onKeyDown={e => {
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault();
-            if (!results.length) return;
-            setSelected((index + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length);
-          }
-          if (e.key === 'Enter' && results[index]) {
-            e.preventDefault();
-            void results[index].run();
-          }
-        }}
-      />
+      <div className="cp-head">
+        <div>
+          <h1>Command palette</h1>
+          <p className="page-subtitle">
+            Jump to tabs, workspaces, bookmarks, presets, developer tools, or run @mdn / @gh / @npm searches.
+          </p>
+        </div>
+        <IconButton
+          icon="close"
+          label="Close command palette"
+          onClick={() => void send({ type: 'panel', value: 'none' })}
+        />
+      </div>
+      <div className="cp-search-wrap">
+        <input
+          autoFocus
+          aria-label="Command search"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls="command-results"
+          aria-activedescendant={`command-${index}`}
+          value={query}
+          placeholder="Type a command, URL, tab, or @mdn query..."
+          onChange={e => {
+            setQuery(e.target.value);
+            setSelected(0);
+          }}
+          onKeyDown={e => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              if (!results.length) return;
+              setSelected((index + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length);
+            }
+            if (e.key === 'Enter' && results[index]) {
+              e.preventDefault();
+              void results[index].run();
+            }
+          }}
+        />
+        {query && (
+          <IconButton
+            type="button"
+            icon="close"
+            label="Clear command search"
+            className="cp-clear-btn"
+            onClick={() => {
+              setQuery('');
+              setSelected(0);
+            }}
+          />
+        )}
+      </div>
       <div id="command-results" role="listbox">
         {results.map((item, i) => (
           <button

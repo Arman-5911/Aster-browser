@@ -1,5 +1,6 @@
 import type { Panel, Snapshot, Tab } from '../../shared/types';
 import { send } from '../store';
+import { Icon } from './Controls';
 import { useBrowserPrefs } from '../features/settings/browserPrefs';
 
 export function StatusStrip({
@@ -50,6 +51,15 @@ export function StatusStrip({
           onClick={() => openPanel('palette')}
         >
           Commands
+        </button>
+        <button
+          type="button"
+          className="bar-close-btn"
+          aria-label="Hide status strip"
+          title="Hide status strip"
+          onClick={() => updatePrefs({ showStatusBar: false })}
+        >
+          <Icon name="close" size={12} />
         </button>
       </div>
     </footer>

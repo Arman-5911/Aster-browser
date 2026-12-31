@@ -251,3 +251,141 @@ body{font-family:var(--font-body)}
   }
 }
 
+/* Consistent close (×) buttons across modals, panels, bars & overlays */
+.modal {
+  position: relative;
+}
+.modal-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text-muted);
+  border-radius: 6px;
+}
+.modal-close:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+.panel-top {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--bg-primary);
+  padding: 10px 0;
+  margin: -10px 0 28px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.panel-top .text-button {
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+}
+.panel-top .text-button:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+.cp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cp-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.cp-search-wrap input {
+  padding-right: 38px;
+}
+.cp-clear-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 5px;
+  color: var(--text-muted);
+}
+.input-clear-btn {
+  border: 0;
+  background: transparent;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+.input-clear-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.bar-close-btn {
+  border: 0;
+  background: transparent;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.bar-close-btn:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.bookmarks-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.embed-fallback-card {
+  position: relative;
+}
+.embed-fallback-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 5px;
+  color: var(--text-muted);
+}
+.card-head-close {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.card-head-close h2 {
+  margin: 0;
+}
+.card-head-close .icon-button {
+  padding: 5px;
+  color: var(--text-muted);
+}
+.card-head-close .icon-button:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+.quick-link-form {
+  position: relative;
+}
+.quick-link-form .quick-link-close {
+  padding: 6px;
+  color: var(--text-muted);
+  border: 0;
+  background: transparent;
+}
+.quick-link-form .quick-link-close:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+.responsive-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
