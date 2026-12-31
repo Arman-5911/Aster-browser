@@ -15,8 +15,8 @@
     "test": "vitest run",
     "test:e2e": "npm run electron:build && playwright test",
     "check": "tsc --noEmit",
-    "pack": "npm run build && electron-builder --dir",
-    "dist:win": "npm run build && electron-builder --win nsis portable",
+    "pack": "npm run electron:build && electron-builder --dir",
+    "dist:win": "npm run electron:build && electron-builder --win nsis portable",
     "filters:update": "node scripts/update-filters.mjs",
     "icons:build": "node scripts/generate-icon.mjs"
   },

@@ -8,7 +8,6 @@ import {StudioAtmosphere} from './features/appearance/StudioAtmosphere';
 import {StudioTokens} from './features/appearance/StudioTokens';
 import {BrowserToolbar} from './features/appearance/BrowserToolbar';
 import {CommandPalette} from './features/productivity/CommandPalette';
-import {StartSettings} from './features/productivity/StartSettings';
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon, IconButton, SiteMark, type IconName } from './components/Controls';
 import { send, useBrowser } from './store';
@@ -20,13 +19,22 @@ import {SplitView,PanePlaceholder} from './features/splitView/SplitView';
 import {PermissionDialog} from './features/privacy/PermissionDialog';
 import {useDebouncedValue} from './hooks/useDebouncedValue';
 import {displayDomain as domain, formatBytes as bytes} from '../shared/format';
+import {SIDEBAR_MODULES} from '../shared/presets';
+import {BookmarksBar} from './components/BookmarksBar';
+import {QuickControls} from './components/QuickControls';
+import {CustomTokens} from './components/CustomTokens';
+import {StatusStrip} from './components/StatusStrip';
+import {StartSpecialWidgets} from './components/FocusTimerCard';
+import {NewTabCustomizer, ORNAMENT_CHAR} from './components/NewTabCustomizer';
+import {resolveCustomSearchInput, useBrowserPrefs} from './features/settings/browserPrefs';
+
+const SettingsCenter = lazy(() => import('./features/settings/SettingsCenter').then(m => ({ default: m.SettingsCenter })));
 
 const PerformancePage = lazy(() => import('./PerformancePage').then(m => ({ default: m.PerformancePage })));
 const ExtensionsPage = lazy(() => import('./features/extensions/ExtensionsPage').then(m => ({ default: m.ExtensionsPage })));
 const LearningPage = lazy(() => import('./features/learning/LearningPage').then(m => ({ default: m.LearningPage })));
 const StudioPage = lazy(() => import('./features/appearance/StudioPage').then(m => ({ default: m.StudioPage })));
 const VaultPage = lazy(() => import('./features/vault/VaultPage').then(m => ({ default: m.VaultPage })));
-const ThemeStudio = lazy(() => import('./features/appearance/ThemeStudio').then(m => ({ default: m.ThemeStudio })));
 const DeveloperPage = lazy(() => import('./features/developer/DeveloperPage').then(m => ({ default: m.DeveloperPage })));
 const ReaderPage = lazy(() => import('./features/productivity/ReaderPage').then(m => ({ default: m.ReaderPage })));
 const ProductivityPage = lazy(() => import('./features/productivity/ProductivityPage').then(m => ({ default: m.ProductivityPage })));
@@ -70,6 +78,13 @@ const SIDEBAR_GROUPS: { id: string; label: string; items: { value: Panel; icon: 
     ],
   },
   {
+    id: 'developer',
+    label: 'Developer',
+    items: [
+      { value: 'developer', icon: 'external', label: 'Developer hub' },
+    ],
+  },
+  {
     id: 'learning',
     label: 'Study & AI',
     items: [
@@ -92,6 +107,10 @@ const SIDEBAR_GROUPS: { id: string; label: string; items: { value: Panel; icon: 
   },
 ];
 
+const SIDEBAR_ITEM_MAP = new Map<Panel, { value: Panel; icon: IconName; label: string; desktopOnly?: boolean }>(
+  SIDEBAR_GROUPS.flatMap(g => g.items.map(item => [item.value, item] as const)),
+);
+
 const SIDEBAR_COLLAPSE_KEY = 'aster-sidebar-collapsed-groups';
 function loadCollapsedGroups(): Record<string, boolean> {
   try {
@@ -113,6 +132,8 @@ export function App() {
   const [collapsedGroups,setCollapsedGroups]=useState<Record<string,boolean>>(loadCollapsedGroups);
   const [confirm,setConfirm]=useState<'clear-history'|'clear-cookies'|null>(null);
   const [notice,setNotice]=useState('');
+  const [quickOpen,setQuickOpen]=useState(false);
+  const [prefs]=useBrowserPrefs();
   const tab=state?.tabs.find(t=>t.id===state.activeId);
   useEffect(()=>{if(!window.aster){setError('Run Aster with npm start to use the desktop browser.');return;}const off=window.aster.subscribe(setState);void window.aster.snapshot().then(setState).catch(()=>setError('Could not connect to the browser.'));const shortcut=window.aster.onShortcut(action=>{if(action==='address'){void window.aster.snapshot().then(snapshot=>{setState(snapshot);requestAnimationFrame(()=>{addressRef.current?.focus();addressRef.current?.select();});});}if(action==='find')setFind(prev=>prev??'');});return()=>{off();shortcut();};},[setState,setError]);
   useEffect(()=>setAddress(tab?.url==='aster://newtab'?'':tab?.url??''),[tab?.url,tab?.id]);
@@ -195,10 +216,10 @@ export function App() {
     });
   };
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),3000);return()=>clearTimeout(timer);},[notice]);
-  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){setContext(null);setFind(null);setConfirm(null);void send({type:'find',text:'',forward:true});void send({type:'panel',value:'none'});}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[]);
+  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){setContext(null);setFind(null);setConfirm(null);setQuickOpen(false);void send({type:'find',text:'',forward:true});void send({type:'panel',value:'none'});}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[]);
   if(!state||!tab)return <div className="boot"><span className="brand-symbol">a</span><p>{error||'Opening your space…'}</p></div>;
-  const openPanel=(value:Panel)=>{setContext(null);void send({type:'panel',value:state.panel===value?'none':value});};
-  const navigate=(input:string)=>{void send({type:'navigate',input});setContext(null);};
+  const openPanel=(value:Panel)=>{setContext(null);setQuickOpen(false);void send({type:'panel',value:state.panel===value?'none':value});};
+  const navigate=(input:string)=>{const custom=resolveCustomSearchInput(input,prefs.customSearchEngines);void send({type:'navigate',input:custom??input});setContext(null);};
   const submit=(e:FormEvent)=>{e.preventDefault();navigate(address);addressRef.current?.blur();};
   const isNew=tab.url==='aster://newtab';
   const internal=state.panel!=='none';
@@ -207,14 +228,16 @@ export function App() {
   const studio=resolveStudio(state.settings,state.activeWorkspaceId,tab.url);
   const sidebar=chromeGeometry(state.settings,state.activeWorkspaceId,tab.url,state.chromeHidden,state.sidebarCollapsed).sidebar>0;
   const tabContext=(id:string)=>{setContext(id);void send({type:'panel',value:'menu'});};
-  return <div className="app"><StudioTokens state={state}/><StudioAtmosphere state={state}/>
+  return <div className="app"><StudioTokens state={state}/><CustomTokens/><StudioAtmosphere state={state}/>
     <header className="chrome" onMouseEnter={()=>{if(state.chromeHidden)void send({type:'chrome-state',toolbar:false});}} onMouseLeave={()=>{if(studio.immersive&&!isNew&&!internal&&!document.querySelector('.omnibox:focus-within'))void send({type:'chrome-state',toolbar:true});}}>
-      <div className="titlebar">{state.chromeHidden&&<button className="chrome-reveal" onClick={()=>{void send({type:'chrome-state',toolbar:false});addressRef.current?.focus();}}>Search ? Ctrl L</button>}<div className="brand"><span className="brand-symbol">a</span><span>ASTER</span><span className="preview-tag">PREVIEW</span></div>
-        {workspace.temporary&&<span className="private-indicator">PRIVATE · MEMORY ONLY</span>}
+      <div className="titlebar">{state.chromeHidden&&<button className="chrome-reveal" onClick={()=>{void send({type:'chrome-state',toolbar:false});addressRef.current?.focus();}}>Search · Ctrl L</button>}<div className="brand"><span className="brand-symbol">a</span><span>ASTER</span></div>
+        {workspace.temporary&&<span className="private-indicator">Private · Memory only</span>}
         {topTabs(state.settings,state.activeWorkspaceId,tab.url)?<TabStrip state={state} context={tabContext}/>:<span className="vertical-window-title">{workspace.name} <span>/</span> {tab.title}</span>}<IconButton icon="plus" label="New tab (Ctrl+T)" onClick={()=>void send({type:'new-tab'})}/><div className="titlebar-spacer"/>
+        <div className="qc-anchor"><IconButton icon="settings" label="Quick controls" aria-expanded={quickOpen} onClick={()=>setQuickOpen(v=>!v)}/>{quickOpen&&<QuickControls state={state} onClose={()=>setQuickOpen(false)} openPanel={openPanel}/>}</div>
         <div className="window-controls"><IconButton icon="minimize" label="Minimize" onClick={()=>void send({type:'minimize'})}/><IconButton icon="maximize" label="Maximize or restore" onClick={()=>void send({type:'maximize'})}/><IconButton icon="close" label="Close window" onClick={()=>void send({type:'close-window'})}/></div>
       </div>
-      <BrowserToolbar state={state} tab={tab} openPanel={openPanel} address={<form className="omnibox" onSubmit={submit}><button type="button" className={`security-button ${tab.url.startsWith('http:')?'insecure':''}`} onClick={()=>openPanel('security')} title={isNew?'Local browser page':tab.url.startsWith('https:')?'HTTPS connection':'Not secure — HTTP'} aria-label="Page security"><Icon name={isNew?'search':tab.url.startsWith('https:')?'shield':'globe'} size={15}/>{tab.url.startsWith('http:')&&<span>Not secure</span>}</button><SearchInput state={state} inputRef={addressRef} aria-label="Address and search" value={address} placeholder="Search or enter address" onChange={e=>setAddress(e.target.value)} onFocus={e=>e.currentTarget.select()} spellCheck={false}/><span className="keyboard-hint">Ctrl L</span><IconButton type="button" icon="star" label="Bookmark this page (Ctrl+D)" disabled={isNew||workspace.temporary} onClick={()=>{void send({type:'bookmark'}).then(ok=>ok&&setNotice('Page saved to bookmarks'));}}/></form>}/>
+      <BrowserToolbar state={state} tab={tab} openPanel={openPanel} address={<form className="omnibox" onSubmit={submit}><button type="button" className={`security-button ${tab.url.startsWith('http:')?'insecure':''}`} onClick={()=>openPanel('security')} title={isNew?'Local browser page':tab.url.startsWith('https:')?'HTTPS connection':'Not secure — HTTP'} aria-label="Page security"><Icon name={isNew?'search':tab.url.startsWith('https:')?'shield':'globe'} size={15}/>{tab.url.startsWith('http:')&&<span>Not secure</span>}</button><SearchInput state={state} inputRef={addressRef} aria-label="Address and search" value={address} placeholder="Search, URL, or @mdn / @gh / @npm" onChange={e=>setAddress(e.target.value)} onFocus={e=>e.currentTarget.select()} spellCheck={false}/><span className="keyboard-hint">Ctrl L</span><IconButton type="button" icon="star" label="Bookmark this page (Ctrl+D)" disabled={isNew||workspace.temporary} onClick={()=>{void send({type:'bookmark'}).then(ok=>ok&&setNotice('Page saved to bookmarks'));}}/></form>}/>
+      {prefs.showBookmarksBar&&!prefs.zenMode&&<BookmarksBar state={state} navigate={navigate} openPanel={openPanel}/>}
     </header>
     <div className={`browser-body ${sidebar?'with-sidebar':''}`}>{sidebar&&<WorkspaceSidebar state={state} context={tabContext}/>}<main ref={mainRef} className={`content ${split&&!internal?'split-content':''}`}>
       {!internal&&!split&&isNew&&workspace.temporary&&<div className="private-start-notice"><Icon name="shield" size={15}/> History and session saving are off. This does not make you anonymous online.</div>}
@@ -222,13 +245,16 @@ export function App() {
       {state.panel==='none'&&!split&&isNew&&<StartPage state={state} navigate={navigate} openPanel={openPanel} notify={setNotice}/>}
       {state.panel==='none'&&!split&&!isNew&&<PanePlaceholder tab={tab}/>}
       {state.panel==='none'&&split&&<SplitView state={state}/>}
-      {internal&&<div className="internal"><aside className="internal-sidebar" aria-label="Browser panels"><p className="eyebrow">YOUR BROWSER</p>{SIDEBAR_GROUPS.map(group=>{const collapsed=!!collapsedGroups[group.id];return <div className="sidebar-group" key={group.id}><button type="button" className="sidebar-group-toggle" aria-expanded={!collapsed} onClick={()=>toggleGroup(group.id)}><span>{group.label}</span><span className={`sidebar-chevron ${collapsed?'collapsed':''}`} aria-hidden="true">▾</span></button>{!collapsed&&group.items.map(item=><button key={item.value} className={state.panel===item.value?'selected':''} onClick={()=>{setContext(null);void send({type:'panel',value:item.value});}}><Icon name={item.icon}/><span>{item.label}</span>{item.desktopOnly&&<span className="sidebar-desktop-badge">Desktop</span>}<Icon name="forward" size={14}/></button>)}</div>;})}<div className="sidebar-bottom"><Icon name="shield" size={16}/><p>{workspace.name}<br/>{workspace.temporary?'Temporary, in memory.':'Stored on this device.'}</p></div></aside>
-        <section className="panel-content"><div className="panel-top"><span className="eyebrow">ASTER / {state.panel==='menu'?'BROWSER':state.panel.toUpperCase()}</span><button className="text-button" onClick={()=>void send(settingsPanel(tab.url)?{type:'close-tab',id:tab.id}:{type:'panel',value:'none'})}>{settingsPanel(tab.url)?(state.panel==='extensions'?'Close extensions tab':'Close settings tab'):'Back to tab'} <Icon name="close" size={14}/></button></div>
+      {internal&&<div className="internal"><aside className="internal-sidebar" aria-label="Browser panels"><p className="eyebrow">Navigation</p>
+        {prefs.pinnedSidebarModules.length>0&&<div className="sidebar-group sidebar-pinned-group">{prefs.pinnedSidebarModules.filter(id=>!prefs.hiddenSidebarModules.includes(id)).map(id=>{const item=SIDEBAR_ITEM_MAP.get(id);if(!item)return null;return <button key={'pin-'+item.value} className={state.panel===item.value?'selected':''} onClick={()=>{setContext(null);void send({type:'panel',value:item.value});}}><Icon name={item.icon}/><span>{item.label}</span><Icon name="forward" size={13}/></button>;})}</div>}
+        {SIDEBAR_GROUPS.map(group=>{const collapsed=!!collapsedGroups[group.id];const groupItems=prefs.sidebarModuleOrder.filter(id=>!prefs.hiddenSidebarModules.includes(id)&&SIDEBAR_MODULES.find(m=>m.id===id)?.group===group.id).map(id=>SIDEBAR_ITEM_MAP.get(id)).filter((x):x is NonNullable<typeof x>=>!!x);if(!groupItems.length)return null;return <div className="sidebar-group" key={group.id}><button type="button" className="sidebar-group-toggle" aria-expanded={!collapsed} onClick={()=>toggleGroup(group.id)}><span>{group.label}</span><span className={`sidebar-chevron ${collapsed?'collapsed':''}`} aria-hidden="true">▾</span></button>{!collapsed&&groupItems.map(item=><button key={item.value} className={state.panel===item.value?'selected':''} onClick={()=>{setContext(null);void send({type:'panel',value:item.value});}}><Icon name={item.icon}/><span>{item.label}</span>{item.desktopOnly&&<span className="sidebar-desktop-badge">Desktop</span>}<Icon name="forward" size={14}/></button>)}</div>;})}<div className="sidebar-bottom"><Icon name="shield" size={16}/><p>{workspace.name}<br/>{workspace.temporary?'Temporary, in memory.':'Stored on this device.'}</p></div></aside>
+        <section className="panel-content"><div className="panel-top"><span className="eyebrow">Aster / {state.panel==='menu'?'Browser':state.panel[0].toUpperCase()+state.panel.slice(1)}</span><button className="text-button" onClick={()=>void send(settingsPanel(tab.url)?{type:'close-tab',id:tab.id}:{type:'panel',value:'none'})}>{settingsPanel(tab.url)?(state.panel==='extensions'?'Close extensions tab':'Close settings tab'):'Back to tab'} <Icon name="close" size={14}/></button></div>
           <ErrorBoundary key={state.panel} label={state.panel} onReset={()=>void send({type:'panel',value:'none'})}><Suspense fallback={<PanelSkeleton/>}>
-          {state.panel==='performance'?<PerformancePage state={state}/>:state.panel==='extensions'?<ExtensionsPage key={state.activeWorkspaceId} state={state}/>: (['ai','research','study'].includes(state.panel))?<LearningPage key={state.activeWorkspaceId} state={state}/>:state.panel==='dashboard'?<><h1>Your dashboard</h1><WidgetBoard state={state} editable/><WidgetBoard state={state} zone="floating" editable/></>:state.panel==='studio'?<StudioPage key={state.activeWorkspaceId} state={state}/>:state.panel==='vault'?<VaultPage state={state}/>:state.panel==='developer'?<DeveloperPage key={state.activeId} state={state}/>:state.panel==='reader'?<ReaderPage state={state}/>:state.panel==='palette'?<CommandPalette state={state}/>:state.panel==='notes'||state.panel==='reading'?<ProductivityPage key={state.activeWorkspaceId+state.panel} state={state}/>:state.panel==='privacy'?<PrivacyPage state={state}/>:state.panel==='organize'?<OrganizationPage state={state}/>:state.panel==='sessions'?<SessionsPage state={state}/>:state.panel==='settings'?<SettingsPage settings={state.settings} notify={setNotice} clear={setConfirm}/>:state.panel==='menu'?<MenuPage tab={context?state.tabs.find(t=>t.id===context)??tab:tab} isContext={!!context} openPanel={openPanel} find={()=>{setFind('');void send({type:'panel',value:'none'});}}/>:state.panel==='security'?<SecurityPage tab={tab} privacy={state.privacy} openPrivacy={()=>openPanel('privacy')}/>:<LibraryPage panel={state.panel} state={state} navigate={navigate} clear={()=>setConfirm('clear-history')}/>}
+          {state.panel==='performance'?<PerformancePage state={state}/>:state.panel==='extensions'?<ExtensionsPage key={state.activeWorkspaceId} state={state}/>: (['ai','research','study'].includes(state.panel))?<LearningPage key={state.activeWorkspaceId} state={state}/>:state.panel==='dashboard'?<><h1>Your dashboard</h1><WidgetBoard state={state} editable/><WidgetBoard state={state} zone="floating" editable/></>:state.panel==='studio'?<StudioPage key={state.activeWorkspaceId} state={state}/>:state.panel==='vault'?<VaultPage state={state}/>:state.panel==='developer'?<DeveloperPage key={state.activeId} state={state}/>:state.panel==='reader'?<ReaderPage state={state}/>:state.panel==='palette'?<CommandPalette state={state}/>:state.panel==='notes'||state.panel==='reading'?<ProductivityPage key={state.activeWorkspaceId+state.panel} state={state}/>:state.panel==='privacy'?<PrivacyPage state={state}/>:state.panel==='organize'?<OrganizationPage state={state}/>:state.panel==='sessions'?<SessionsPage state={state}/>:state.panel==='settings'?<SettingsCenter state={state} notify={setNotice} clear={setConfirm}/>:state.panel==='menu'?<MenuPage tab={context?state.tabs.find(t=>t.id===context)??tab:tab} isContext={!!context} openPanel={openPanel} find={()=>{setFind('');void send({type:'panel',value:'none'});}}/>:state.panel==='security'?<SecurityPage tab={tab} privacy={state.privacy} openPrivacy={()=>openPanel('privacy')}/>:<LibraryPage panel={state.panel} state={state} navigate={navigate} clear={()=>setConfirm('clear-history')}/>}
           </Suspense></ErrorBoundary>
         </section></div>}
     </main></div>
+    <StatusStrip state={state} tab={tab} openPanel={openPanel}/>
     {state.permissionPrompts.length>0&&<PermissionDialog key={state.permissionPrompts[0].id} state={state}/>}
     {state.recoveryPending&&<div className="modal-backdrop recovery-backdrop"><div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="recovery-title"><Icon name="history" size={25}/><h2 id="recovery-title">Pick up your last session?</h2><p>Aster did not close normally. Your saved workspaces, tabs and split layouts can be restored. Pages load only after you choose Restore.</p><div className="modal-actions"><button onClick={()=>void send({type:'recovery',restore:false})}>Start fresh</button><button autoFocus className="primary" onClick={()=>void send({type:'recovery',restore:true})}>Restore session</button></div></div></div>}
     {find!==null&&<form className="find-bar" onSubmit={e=>{e.preventDefault();stepFind(true);void send({type:'find',text:find,forward:true});}}><Icon name="search" size={15}/><input autoFocus aria-label="Find in page" placeholder="Find in page" value={find} onChange={e=>{setFind(e.target.value);void send({type:'find',text:e.target.value,forward:true});}}/>{find.trim()&&<span className="find-count" aria-live="polite">{findCount?`${findIndex+1} / ${findCount}`:'0 / 0'}</span>}<IconButton type="button" icon="back" label="Previous match" disabled={!findCount} onClick={()=>{stepFind(false);void send({type:'find',text:find,forward:false});}}/><IconButton type="submit" icon="forward" label="Next match" disabled={!findCount}/><IconButton type="button" icon="close" label="Close find" onClick={()=>{setFind(null);void send({type:'find',text:'',forward:true});}}/></form>}
@@ -237,9 +263,20 @@ export function App() {
   </div>;
 }
 
+function timeGreeting(date:Date):string{
+  const h=date.getHours();
+  if(h<5)return 'Quiet night.';
+  if(h<12)return 'Good morning.';
+  if(h<17)return 'Good afternoon.';
+  if(h<22)return 'Good evening.';
+  return 'Late night focus.';
+}
+
 function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s:string)=>void;openPanel:(p:Panel)=>void;notify:(s:string)=>void}) {
+  const [prefs]=useBrowserPrefs();
   const [query,setQuery]=useState('');const [now,setNow]=useState(new Date());
   const [editingLinks,setEditingLinks]=useState(false);
+  const [customizerOpen,setCustomizerOpen]=useState(false);
   const [linkDraft,setLinkDraft]=useState<{index:number|null;name:string;url:string}|null>(null);
   const [linkError,setLinkError]=useState('');
   useEffect(()=>{const id=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(id);},[]);
@@ -275,19 +312,101 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
     }
     saveLinks(next,linkDraft.index===null?'Shortcut added':'Shortcut updated');
   };
-  if(studio.dashboard&&!studio.cleanStart)return <div className="start-page dashboard-start"><form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search"/><SearchInput state={state} aria-label="Search the web" placeholder="Search the web or enter a URL" value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit">Go</button></form><WidgetBoard state={state}/><WidgetBoard state={state} zone="floating"/></div>;
-  return <div className="start-page" data-background={state.settings.startBackground} data-wallpaper={!!state.settings.wallpaper}><div className="start-top"><span className="eyebrow"><span className="small-dot"/> A FRESH PERSPECTIVE</span><span>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</span></div>
-    <div className="hero"><div className="hero-ornament" aria-hidden="true"><span>✳</span></div><p className="eyebrow">LESS NOISE. MORE POSSIBILITY.</p><h1>{state.settings.startTitle==='A little space to explore.'?studio.interfaceStyle==='modern'?<>Make space for <em>something great.</em></>:<>A little space to <em>explore.</em></>:state.settings.startTitle}</h1><p className="hero-subtitle">Make room for your next idea.</p><form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search" size={20}/><SearchInput state={state} aria-label="Search the web" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search the web or enter a URL"/><button aria-label="Search" type="submit"><Icon name="arrow" size={19}/></button></form><div className="search-caption">Search with {({duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'})[state.settings.searchEngine]}<span>·</span>Your search is sent when you press Enter</div>
-      <div className="quick-links-wrap">
-        <div className="quick-links">{state.settings.quickLinks.map((link,index)=><div className="quick-link-tile" key={link.url+link.name+index}><button className="quick-link-main" onClick={()=>editingLinks?setLinkDraft({index,name:link.name,url:link.url}):navigate(link.url)}><span className="quick-icon">{link.name.slice(0,1)}</span><span>{link.name}</span></button>{editingLinks&&<div className="quick-link-actions"><button type="button" aria-label={`Edit ${link.name}`} title="Edit" onClick={()=>setLinkDraft({index,name:link.name,url:link.url})}>✎</button><button type="button" aria-label={`Remove ${link.name}`} title="Remove" onClick={()=>saveLinks(state.settings.quickLinks.filter((_,i)=>i!==index),'Shortcut removed')}>×</button></div>}</div>)}{state.settings.quickLinks.length<8&&<button className="quick-link-main" onClick={()=>{setLinkError('');setLinkDraft({index:null,name:'',url:''});}}><span className="quick-icon add"><Icon name="plus" size={22}/></span><span>Add site</span></button>}</div>
-        <button type="button" className="quick-links-edit-toggle" onClick={()=>{setEditingLinks(v=>!v);setLinkDraft(null);setLinkError('');}}>{editingLinks?'Done editing':'Edit shortcuts'}</button>
-        {linkDraft&&<form className="quick-link-form" onSubmit={submitLink}><input autoFocus aria-label="Shortcut name" maxLength={30} placeholder="Name (e.g. MDN)" value={linkDraft.name} onChange={e=>setLinkDraft({...linkDraft,name:e.target.value})}/><input aria-label="Shortcut URL" maxLength={2048} placeholder="https://example.com" value={linkDraft.url} onChange={e=>setLinkDraft({...linkDraft,url:e.target.value})}/><button type="submit" className="primary">{linkDraft.index===null?'Add':'Save'}</button><button type="button" onClick={()=>{setLinkDraft(null);setLinkError('');}}>Cancel</button>{linkError&&<span className="quick-link-error" role="alert">{linkError}</span>}</form>}
+  const hasCustomWp=!!prefs.ntWallpaperDataUrl;
+  const ornament=ORNAMENT_CHAR[prefs.ntOrnament];
+  const isMinimal=prefs.ntLayout==='minimal';
+  const isFocus=prefs.ntLayout==='focus';
+  const isDashboard=prefs.ntLayout==='dashboard';
+  const showCollections=!isMinimal&&!isFocus&&(state.settings.showBookmarks||state.settings.showRecent);
+  const headingContent=prefs.ntGreetingMode==='time'
+    ? timeGreeting(now)
+    : state.settings.startTitle==='A little space to explore.'
+      ? (studio.interfaceStyle==='modern'?<>Make space for <em>something great.</em></>:<>A little space to <em>explore.</em></>)
+      : state.settings.startTitle;
+  const startClasses=[
+    'start-page',
+    `nt-layout-${prefs.ntLayout}`,
+    `nt-align-${prefs.ntAlign}`,
+    `nt-width-${prefs.ntWidth}`,
+    `nt-card-${prefs.ntCardStyle}`,
+    `nt-bg-${prefs.ntBgStyle}`,
+    `nt-search-${prefs.ntSearchStyle}`,
+    `nt-search-w-${prefs.ntSearchWidth}`,
+    `nt-shortcuts-${prefs.ntShortcutLayout}`,
+    `nt-sc-size-${prefs.ntShortcutSize}`,
+    !prefs.ntShowShortcutLabels?'nt-hide-sc-labels':'',
+    hasCustomWp?'nt-has-wallpaper':'',
+    customizerOpen?'nt-customizer-open':'',
+  ].filter(Boolean).join(' ');
+  const wpLayer=hasCustomWp&&(
+    <>
+      <div
+        className="nt-wallpaper-layer"
+        aria-hidden="true"
+        style={{
+          backgroundImage:`url("${prefs.ntWallpaperDataUrl}")`,
+          filter:prefs.ntWallpaperBlur>0?`blur(${prefs.ntWallpaperBlur}px)`:undefined,
+          transform:prefs.ntWallpaperBlur>0?'scale(1.06)':undefined,
+        }}
+      />
+      <div
+        className="nt-wallpaper-scrim"
+        aria-hidden="true"
+        style={{opacity:prefs.ntWallpaperDim/100}}
+      />
+    </>
+  );
+  const customizeFab=(
+    <button
+      type="button"
+      className="nt-customize-fab"
+      aria-expanded={customizerOpen}
+      onClick={()=>setCustomizerOpen(v=>!v)}
+    >
+      <Icon name="settings" size={14}/>
+      <span>{customizerOpen?'Done':'Customize'}</span>
+    </button>
+  );
+  const drawer=customizerOpen&&(
+    <NewTabCustomizer
+      state={state}
+      onClose={()=>setCustomizerOpen(false)}
+      notify={notify}
+      openPanel={openPanel}
+      onEditShortcuts={()=>{setEditingLinks(true);setLinkDraft(null);setLinkError('');}}
+    />
+  );
+  if(studio.dashboard&&!studio.cleanStart)return <div className={`${startClasses} dashboard-start`} data-background={state.settings.startBackground} data-wallpaper={!!state.settings.wallpaper||hasCustomWp}>{wpLayer}<form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search"/><SearchInput state={state} aria-label="Search the web" placeholder={prefs.ntSearchPlaceholder} value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit">Go</button></form><WidgetBoard state={state}/><WidgetBoard state={state} zone="floating"/>{customizeFab}{drawer}</div>;
+  return <div className={startClasses} data-background={state.settings.startBackground} data-wallpaper={!!state.settings.wallpaper||hasCustomWp}>
+    {wpLayer}
+    <div className="nt-inner">
+      {prefs.ntShowTopBar&&<div className="start-top"><span className="eyebrow"><span className="small-dot"/> A FRESH PERSPECTIVE</span><span>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</span></div>}
+      <div className="hero">
+        {prefs.ntShowHero&&<>
+          {prefs.ntShowOrnament&&ornament&&<div className="hero-ornament" aria-hidden="true"><span>{ornament}</span></div>}
+          <p className="eyebrow">LESS NOISE. MORE POSSIBILITY.</p>
+          <h1>{headingContent}</h1>
+          {prefs.ntSubtitle.trim()&&<p className="hero-subtitle">{prefs.ntSubtitle}</p>}
+        </>}
+        {prefs.ntShowSearch&&<>
+          <form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search" size={20}/><SearchInput state={state} aria-label="Search the web" value={query} onChange={e=>setQuery(e.target.value)} placeholder={prefs.ntSearchPlaceholder}/><button aria-label="Search" type="submit"><Icon name="arrow" size={19}/></button></form>
+          {!isMinimal&&<div className="search-caption">Search with {({duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'})[state.settings.searchEngine]}<span>·</span>Your search is sent when you press Enter</div>}
+        </>}
+        {isDashboard&&<div className="nt-dashboard-widgets"><StartSpecialWidgets notify={notify}/></div>}
+        {prefs.ntShowShortcuts&&<div className="quick-links-wrap">
+          <div className="quick-links">{state.settings.quickLinks.map((link,index)=><div className="quick-link-tile" key={link.url+link.name+index}><button className="quick-link-main" onClick={()=>editingLinks?setLinkDraft({index,name:link.name,url:link.url}):navigate(link.url)}><span className="quick-icon">{link.name.slice(0,1)}</span><span className="quick-label">{link.name}</span>{prefs.ntShortcutLayout==='cards'&&<small className="quick-domain">{domain(link.url)}</small>}</button>{editingLinks&&<div className="quick-link-actions"><button type="button" aria-label={`Edit ${link.name}`} title="Edit" onClick={()=>setLinkDraft({index,name:link.name,url:link.url})}>✎</button><button type="button" aria-label={`Remove ${link.name}`} title="Remove" onClick={()=>saveLinks(state.settings.quickLinks.filter((_,i)=>i!==index),'Shortcut removed')}>×</button></div>}</div>)}{state.settings.quickLinks.length<8&&<button className="quick-link-main" onClick={()=>{setLinkError('');setLinkDraft({index:null,name:'',url:''});}}><span className="quick-icon add"><Icon name="plus" size={22}/></span><span className="quick-label">Add site</span></button>}</div>
+          <button type="button" className="quick-links-edit-toggle" onClick={()=>{setEditingLinks(v=>!v);setLinkDraft(null);setLinkError('');}}>{editingLinks?'Done editing':'Edit shortcuts'}</button>
+          {linkDraft&&<form className="quick-link-form" onSubmit={submitLink}><input autoFocus aria-label="Shortcut name" maxLength={30} placeholder="Name (e.g. MDN)" value={linkDraft.name} onChange={e=>setLinkDraft({...linkDraft,name:e.target.value})}/><input aria-label="Shortcut URL" maxLength={2048} placeholder="https://example.com" value={linkDraft.url} onChange={e=>setLinkDraft({...linkDraft,url:e.target.value})}/><button type="submit" className="primary">{linkDraft.index===null?'Add':'Save'}</button><button type="button" onClick={()=>{setLinkDraft(null);setLinkError('');}}>Cancel</button>{linkError&&<span className="quick-link-error" role="alert">{linkError}</span>}</form>}
+        </div>}
       </div>
+      {!isMinimal&&!isDashboard&&<StartSpecialWidgets notify={notify}/>}
+      {showCollections&&<div className="start-collections">{state.settings.showBookmarks&&<section><div className="section-heading"><h2><Icon name="star" size={16}/> Your bookmarks</h2><button onClick={()=>openPanel('bookmarks')}>View all <Icon name="forward" size={14}/></button></div>{state.bookmarks.length?<div className="preview-list">{state.bookmarks.slice(0,3).map(b=><button key={b.id} onClick={()=>navigate(b.url)}><SiteMark url={b.url}/><span><strong>{b.title}</strong><small>{domain(b.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="star" size={21}/></span><h3>Keep the good finds.</h3><p>Save a page with <kbd>Ctrl D</kbd>.<br/>Your favorites will feel at home here.</p></div>}</section>}
+        {state.settings.showRecent&&<section><div className="section-heading"><h2><Icon name="history" size={16}/> Pick up where you left off</h2><button onClick={()=>openPanel('history')}>History <Icon name="forward" size={14}/></button></div>{recent.length?<div className="preview-list">{recent.map(h=><button key={h.id} onClick={()=>navigate(h.url)}><SiteMark url={h.url}/><span><strong>{h.title}</strong><small>{domain(h.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="globe" size={21}/></span><h3>Your next chapter starts here.</h3><p>{state.settings.recordHistory?'The places you visit will appear here.':'History recording is turned off.'}<br/>A clean slate, with room to wander.</p></div>}</section>}</div>}
+      {!isMinimal&&!isFocus&&studio.interfaceStyle==='modern'&&<div className="start-mode-links"><button onClick={()=>openPanel('research')}><Icon name="folder" size={17}/><span>Research<small>Keep your ideas together</small></span><Icon name="forward" size={14}/></button><button onClick={()=>openPanel('study')}><Icon name="globe" size={17}/><span>Focus<small>A little less distraction</small></span><Icon name="forward" size={14}/></button><button onClick={()=>setCustomizerOpen(true)}><Icon name="settings" size={17}/><span>Make it yours<small>Your space, your style</small></span><Icon name="forward" size={14}/></button></div>}
+      {prefs.ntShowFooter&&<footer className="start-footer"><span><Icon name="shield" size={14}/> Local by default. Thoughtful by design.</span><button onClick={()=>setCustomizerOpen(v=>!v)}><Icon name="settings" size={14}/> Customize New Tab</button></footer>}
     </div>
-    <div className="start-collections">{state.settings.showBookmarks&&<section><div className="section-heading"><h2><Icon name="star" size={16}/> Your bookmarks</h2><button onClick={()=>openPanel('bookmarks')}>View all <Icon name="forward" size={14}/></button></div>{state.bookmarks.length?<div className="preview-list">{state.bookmarks.slice(0,3).map(b=><button key={b.id} onClick={()=>navigate(b.url)}><SiteMark url={b.url}/><span><strong>{b.title}</strong><small>{domain(b.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="star" size={21}/></span><h3>Keep the good finds.</h3><p>Save a page with <kbd>Ctrl D</kbd>.<br/>Your favorites will feel at home here.</p></div>}</section>}
-      {state.settings.showRecent&&<section><div className="section-heading"><h2><Icon name="history" size={16}/> Pick up where you left off</h2><button onClick={()=>openPanel('history')}>History <Icon name="forward" size={14}/></button></div>{recent.length?<div className="preview-list">{recent.map(h=><button key={h.id} onClick={()=>navigate(h.url)}><SiteMark url={h.url}/><span><strong>{h.title}</strong><small>{domain(h.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="globe" size={21}/></span><h3>Your next chapter starts here.</h3><p>{state.settings.recordHistory?'The places you visit will appear here.':'History recording is turned off.'}<br/>A clean slate, with room to wander.</p></div>}</section>}</div>
-    {studio.interfaceStyle==='modern'&&<div className="start-mode-links"><button onClick={()=>openPanel('research')}><Icon name="folder" size={17}/><span>Research<small>Keep your ideas together</small></span><Icon name="forward" size={14}/></button><button onClick={()=>openPanel('study')}><Icon name="globe" size={17}/><span>Focus<small>A little less distraction</small></span><Icon name="forward" size={14}/></button><button onClick={()=>openPanel('studio')}><Icon name="settings" size={17}/><span>Make it yours<small>Your space, your style</small></span><Icon name="forward" size={14}/></button></div>}
-    <footer className="start-footer"><span><Icon name="shield" size={14}/> Local by default. Thoughtful by design.</span><button onClick={()=>openPanel('studio')}><Icon name="settings" size={14}/> Customize your space</button></footer>
+    {!prefs.ntShowFooter&&customizeFab}
+    {drawer}
   </div>;
 }
 
@@ -304,20 +423,6 @@ function LibraryPage({panel,state,navigate,clear}:{panel:Panel;state:Snapshot;na
   </>;
 }
 function Empty({icon,title,text}:{icon:IconName;title:string;text:string}) {return <div className="empty-state"><Icon name={icon} size={30}/><h2>{title}</h2><p>{text}</p></div>;}
-function SettingsPage({settings,notify,clear}:{settings:Settings;notify:(s:string)=>void;clear:(s:'clear-cookies')=>void}) {
-  const [query,setQuery]=useState('');const [home,setHome]=useState(settings.home);
-  const update=(patch:Partial<Settings>)=>void send({type:'settings',value:{...settings,...patch}}).then(ok=>ok&&notify('Preferences saved'));
-  const matches=(s:string)=>s.toLowerCase().includes(query.toLowerCase());
-  return <><h1>Make yourself at home.</h1><p className="page-subtitle">Small adjustments. A browser that feels like yours.</p><label className="filter-input settings-search"><Icon name="search" size={17}/><input aria-label="Search settings" placeholder="Find a setting" value={query} onChange={e=>setQuery(e.target.value)}/></label>
-    {matches('appearance theme light dark system accent color density bookmarks')&&<section className="settings-section"><h2>Appearance</h2><div className="setting-row"><div><strong>Color theme</strong><p>Set the mood for your space.</p></div><div className="segmented">{(['light','dark','system'] as const).map(theme=><button key={theme} aria-pressed={settings.theme===theme} className={settings.theme===theme?'chosen':''} onClick={()=>update({theme})}><Icon name={theme==='dark'?'moon':theme==='light'?'sun':'globe'} size={15}/>{theme}</button>)}</div></div><div className="setting-row"><div><strong>Accent color</strong><p>A quiet touch of personality.</p></div><div className="color-options">{(['forest','slate','clay'] as const).map(accent=><button key={accent} className={`swatch ${accent}`} aria-label={`${accent} accent`} aria-pressed={settings.accent===accent} onClick={()=>update({accent})}>{settings.accent===accent&&<Icon name="check" size={15}/>}</button>)}</div></div><div className="setting-row"><div><strong>Content density</strong><p>Adjust spacing in local lists and settings.</p></div><select aria-label="Content density" value={settings.density} onChange={e=>update({density:e.target.value as Settings['density']})}><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div><div className="setting-row"><div><strong>Bookmarks on new tabs</strong><p>Keep your saved places within reach.</p></div><Toggle label="Bookmarks on new tabs" checked={settings.showBookmarks} change={showBookmarks=>update({showBookmarks})}/></div></section>}
-    {matches('general search engine home page duckduckgo google bing')&&<section className="settings-section"><h2>Browsing</h2><div className="setting-row"><div><strong>Search engine</strong><p>Search terms are sent to your selected provider.</p></div><select aria-label="Search engine" value={settings.searchEngine} onChange={e=>update({searchEngine:e.target.value as Settings['searchEngine']})}><option value="duckduckgo">DuckDuckGo</option><option value="google">Google</option><option value="bing">Bing</option></select></div><div className="setting-row"><div><strong>Home page</strong><p>Use a web address or aster://newtab.</p></div><form className="home-setting" onSubmit={e=>{e.preventDefault();update({home});}}><input aria-label="Home page" value={home} onChange={e=>setHome(e.target.value)}/><button type="submit">Save</button></form></div></section>}
-    {matches('privacy security history cookies cache site data permissions')&&<section className="settings-section"><h2>Privacy & local data</h2><div className="setting-row"><div><strong>Remember browsing history</strong><p>Save visits locally. Turning this off keeps existing history.</p></div><Toggle label="Remember browsing history" checked={settings.recordHistory} change={recordHistory=>update({recordHistory})}/></div><div className="setting-row"><div><strong>Cookies & site data</strong><p>Clear saved logins and website storage.</p></div><button onClick={()=>clear('clear-cookies')}>Clear site data</button></div><div className="setting-row"><div><strong>Cached files</strong><p>Free space used by downloaded website resources.</p></div><button onClick={()=>void send({type:'clear-cache'}).then(ok=>ok&&notify('Cache cleared'))}>Clear cache</button></div><div className="info-note"><Icon name="shield" size={20}/><p>Manage per-site permissions, filtering exceptions and cookie metadata in Privacy & permissions. Standard protection blocks ad and tracking requests and includes YouTube player protection; Strict adds third-party cookie-header filtering. No telemetry is collected.</p></div></section>}
-    {matches('theme studio tabs animation wallpaper background color shapes')&&<section className="settings-section"><h2>Theme Studio</h2><div className="setting-row"><p>Wallpaper, glass, tabs and your toolbar layout.</p><button onClick={()=>void send({type:'panel',value:'studio'})}>Open Theme Studio</button></div><Suspense fallback={<div className="panel-loading">Loading studio…</div>}><ThemeStudio settings={settings}/></Suspense></section>}
-    {matches('start page greeting background quick links recent history')&&<StartSettings settings={settings}/>}
-    {matches('about version aster preview')&&<section className="settings-section about"><span className="brand-symbol">a</span><div><h2>Aster 0.7.3</h2><p>Phase 7 preview · Built for a more considered web.<br/>Not yet audited or ready for public release.</p></div></section>}
-  </>;
-}
-function Toggle({label,checked,change}:{label:string;checked:boolean;change:(b:boolean)=>void}) {return <button className={`toggle ${checked?'on':''}`} role="switch" aria-label={label} aria-checked={checked} onClick={()=>change(!checked)}><span/></button>;}
 function MenuPage({tab,isContext,openPanel,find}:{tab:Tab;isContext:boolean;openPanel:(p:Panel)=>void;find:()=>void}) {
   const action=(type:'duplicate-tab'|'pin-tab'|'mute-tab'|'close-tab')=>{void send({type,id:tab.id});void send({type:'panel',value:'none'});};
   return <><h1>{isContext?'A place for every tab.':'A little more control.'}</h1><p className="page-subtitle">{isContext?tab.title:'The essentials, close at hand.'}</p><div className="organization-shortcuts"><button onClick={()=>openPanel('dashboard')}>Widgets</button><button onClick={()=>openPanel('studio')}>Customize Browser</button><button onClick={()=>openPanel('vault')}>Password vault</button><button onClick={()=>openPanel('developer')}>Developer tools</button><button onClick={()=>openPanel('palette')}>Command palette (Ctrl+K)</button><button onClick={()=>openPanel('reader')}>Reading mode (F9)</button><button onClick={()=>openPanel('notes')}>Notes</button><button onClick={()=>openPanel('reading')}>Reading list</button><button onClick={()=>openPanel('privacy')}>Privacy & permissions</button><button onClick={()=>void send({type:'private-window'})}>New private window</button><button onClick={()=>void send({type:'temporary-create'})}>Temporary container</button><button onClick={()=>openPanel('organize')}>Workspaces & groups</button><button onClick={()=>openPanel('sessions')}>Save or restore session</button><button disabled={tab.url==='aster://newtab'} onClick={()=>void send({type:tab.floating?'dock-tab':'float-tab',id:tab.id})}>{tab.floating?'Dock tab':'Float tab'}</button><button onClick={()=>void send({type:'split-set',mode:'columns'})}>Split view</button></div><div className="menu-grid"><section className="menu-card"><h2>Tabs & windows</h2><MenuAction icon="plus" label="New tab" shortcut="Ctrl T" action={()=>void send({type:'new-tab'})}/><MenuAction icon="copy" label="Duplicate tab" action={()=>action('duplicate-tab')}/><MenuAction icon="pin" label={tab.pinned?'Unpin tab':'Pin tab'} action={()=>action('pin-tab')}/><MenuAction icon="volume" label={tab.muted?'Unmute tab':'Mute tab'} action={()=>action('mute-tab')}/><MenuAction icon="history" label="Restore closed tab" shortcut="Ctrl Shift T" action={()=>void send({type:'restore-tab'})}/><MenuAction icon="external" label="New window" shortcut="Ctrl N" action={()=>void send({type:'new-window'})}/><MenuAction icon="close" label="Close tab" shortcut="Ctrl W" action={()=>action('close-tab')}/></section><section className="menu-card"><h2>This page</h2><MenuAction icon="search" label="Find in page" shortcut="Ctrl F" action={find}/><MenuAction icon="star" label="Bookmarks" action={()=>openPanel('bookmarks')}/><MenuAction icon="folder" label="Open file" shortcut="Ctrl O" action={()=>void send({type:'open-file'})}/><MenuAction icon="download" label="Save page" shortcut="Ctrl S" action={()=>void send({type:'save-page'})}/><MenuAction icon="copy" label="Print page" shortcut="Ctrl P" action={()=>void send({type:'print'})}/><MenuAction icon="maximize" label="Fullscreen" shortcut="F11" action={()=>{void send({type:'panel',value:'none'});void send({type:'fullscreen'});}}/><MenuAction icon="settings" label="Developer tools" shortcut="F12" action={()=>void send({type:'devtools'})}/><div className="zoom-control"><span>Page zoom</span><IconButton icon="minimize" label="Zoom out" onClick={()=>void send({type:'zoom',delta:-0.1})}/><button onClick={()=>void send({type:'zoom',delta:0})}>{Math.round(tab.zoom*100)}%</button><IconButton icon="plus" label="Zoom in" onClick={()=>void send({type:'zoom',delta:0.1})}/></div></section></div></>;
