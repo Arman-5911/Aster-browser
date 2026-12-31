@@ -20,12 +20,19 @@ import type { Note, ReadingItem } from '../shared/productivity';
 import type { ExtensionInfo } from '../shared/extensions';
 import type { RequestRecord } from '../shared/developer';
 import type { WallpaperAsset } from '../shared/studioAdvanced';
+import { LruCache } from '../shared/cache';
+import { isHttpUrl } from '../shared/format';
 
 const STORAGE_KEY = 'aster-browser-web-v1';
 const VAULT_KEY = 'aster-browser-vault-v1';
 
 const wallpaperDataUrls = new Map<string, string>();
 const legacyWallpaperUrls = new Map<string, string>();
+let webModeActive = false;
+
+export function isWebMode(): boolean {
+  return webModeActive;
+}
 
 export function resolveWallpaperSrc(id: string | null | undefined, kind: 'legacy' | 'asset' = 'legacy'): string | null {
   if (!id) return null;
@@ -79,7 +86,7 @@ interface PersistedState {
 }
 
 const uuid = () => crypto.randomUUID();
-const isHttp = (url: string) => /^https?:\/\//i.test(url);
+const isHttp = isHttpUrl;
 const originOf = (url: string) => {
   try {
     const u = new URL(url);
@@ -318,6 +325,7 @@ function fileToDataUrl(file: File): Promise<string> {
 }
 
 export function installWebBridge(): Bridge {
+  webModeActive = true;
   const data = loadState();
   let panel: Panel = 'none';
   let chromeHidden = false;
@@ -336,7 +344,7 @@ export function installWebBridge(): Bridge {
   let aiError = '';
   let aiCached = false;
   let aiHistory: Snapshot['ai']['history'] = [];
-  const aiCache = new Map<string, string>();
+  const aiCache = new LruCache<string, string>(20);
   let aiAbort: AbortController | null = null;
   let focus: Snapshot['ai']['focus'] = undefined;
   let devRecording = false;
@@ -1425,13 +1433,7 @@ export function installWebBridge(): Bridge {
             aiAnswer = text.slice(0, 60_000) || '(Empty response)';
             aiAnswerSources = sending.sources;
             aiHistory = [...aiHistory, { role: 'assistant' as const, content: aiAnswer }].slice(-8);
-            if (cmd.cache) {
-              if (aiCache.size >= 20) {
-                const oldest = aiCache.keys().next().value;
-                if (oldest !== undefined) aiCache.delete(oldest);
-              }
-              aiCache.set(cacheKey, aiAnswer);
-            }
+            if (cmd.cache) aiCache.set(cacheKey, aiAnswer);
           } catch (err) {
             aiError = aiAbort?.signal.aborted
               ? 'AI request canceled or timed out.'

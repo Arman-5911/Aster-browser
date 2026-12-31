@@ -2,11 +2,14 @@ import { useMemo, useState } from 'react';
 import type { Snapshot } from '../../../shared/types';
 import { formatJson } from '../../../shared/developer';
 import { diffJson, requestsToCsv } from '../../../shared/devTools';
+import { downloadTextFile } from '../../../shared/format';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { send } from '../../store';
 import { DevUtilities, LocalhostHub } from './DevUtilities';
+import { CssInspector, DevDocsWorkspace, RequestSandbox } from './DevWorkspacePanels';
 import './developer.css';
 
-type DevSection = 'network' | 'json' | 'utilities' | 'localhost' | 'screenshot' | 'responsive';
+type DevSection = 'network' | 'client' | 'json' | 'css' | 'utilities' | 'docs' | 'localhost' | 'screenshot' | 'responsive';
 type JsonMode = 'format' | 'tree' | 'diff';
 
 const VIEWPORT_PRESETS = [
@@ -16,16 +19,6 @@ const VIEWPORT_PRESETS = [
   { name: 'Laptop', width: 1440, height: 900 },
   { name: 'Desktop FHD', width: 1920, height: 1080 },
 ];
-
-function downloadTextFile(filename: string, content: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 function JsonTreeNode({ label, value, depth = 0 }: { label?: string; value: unknown; depth?: number }) {
   const [open, setOpen] = useState(depth < 2);
@@ -97,14 +90,15 @@ export function DeveloperPage({ state }: { state: Snapshot }) {
   const tab = state.tabs.find(t => t.id === state.activeId)!;
   const website = /^https?:/.test(tab.url);
 
+  const debouncedQuery = useDebouncedValue(query, 150);
   const rows = useMemo(
     () =>
       dev.requests.filter(
         row =>
           (!apiOnly || ['xhr', 'fetch'].includes(row.type)) &&
-          `${row.url} ${row.method} ${row.status ?? ''} ${row.error ?? ''}`.toLowerCase().includes(query.toLowerCase()),
+          `${row.url} ${row.method} ${row.status ?? ''} ${row.error ?? ''}`.toLowerCase().includes(debouncedQuery.toLowerCase()),
       ),
-    [dev.requests, apiOnly, query],
+    [dev.requests, apiOnly, debouncedQuery],
   );
 
   const stats = useMemo(() => {
@@ -154,8 +148,11 @@ export function DeveloperPage({ state }: { state: Snapshot }) {
         {(
           [
             ['network', 'API Inspector'],
+            ['client', 'HTTP Client'],
             ['json', 'JSON tools'],
+            ['css', 'CSS & Contrast'],
             ['utilities', 'Utilities'],
+            ['docs', 'Docs & Bookmarks'],
             ['localhost', 'Localhost'],
             ['screenshot', 'Screenshots'],
             ['responsive', 'Responsive preview'],
@@ -308,7 +305,10 @@ export function DeveloperPage({ state }: { state: Snapshot }) {
         </>
       )}
 
+      {section === 'client' && <RequestSandbox />}
+      {section === 'css' && <CssInspector />}
       {section === 'utilities' && <DevUtilities />}
+      {section === 'docs' && <DevDocsWorkspace />}
       {section === 'localhost' && <LocalhostHub />}
 
       {section === 'screenshot' && (

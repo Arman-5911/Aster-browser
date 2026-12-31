@@ -17,7 +17,9 @@ import type { Settings } from '../shared/schema';
 import { resolveWallpaperSrc } from './webBridge';
 import {TabStrip,WorkspaceSidebar} from './features/organization/TabNavigation';
 import {SplitView,PanePlaceholder} from './features/splitView/SplitView';
-import {PermissionDialog} from './features/privacy/PrivacyPage';
+import {PermissionDialog} from './features/privacy/PermissionDialog';
+import {useDebouncedValue} from './hooks/useDebouncedValue';
+import {displayDomain as domain, formatBytes as bytes} from '../shared/format';
 
 const PerformancePage = lazy(() => import('./PerformancePage').then(m => ({ default: m.PerformancePage })));
 const ExtensionsPage = lazy(() => import('./features/extensions/ExtensionsPage').then(m => ({ default: m.ExtensionsPage })));
@@ -38,8 +40,13 @@ function ResponsiveBar({state}:{state:Snapshot}){
   return <div className="responsive-bar"><strong>Responsive preview · {size.width} × {size.height}</strong><button onClick={()=>void send({type:'panel',value:'developer'})}>Preview settings</button><button onClick={()=>void send({type:'responsive',size:null})}>Exit responsive preview</button></div>;
 }
 
-const domain=(url:string)=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return url;}};
-const bytes=(n:number)=>n>1048576?`${(n/1048576).toFixed(1)} MB`:`${Math.round(n/1024)} KB`;
+function PanelSkeleton(){
+  return <div className="panel-skeleton" role="status" aria-label="Loading panel">
+    <div className="skeleton-line skeleton-title"/>
+    <div className="skeleton-line skeleton-subtitle"/>
+    <div className="skeleton-block"/>
+  </div>;
+}
 
 const SIDEBAR_GROUPS: { id: string; label: string; items: { value: Panel; icon: IconName; label: string; desktopOnly?: boolean }[] }[] = [
   {
@@ -217,7 +224,7 @@ export function App() {
       {state.panel==='none'&&split&&<SplitView state={state}/>}
       {internal&&<div className="internal"><aside className="internal-sidebar" aria-label="Browser panels"><p className="eyebrow">YOUR BROWSER</p>{SIDEBAR_GROUPS.map(group=>{const collapsed=!!collapsedGroups[group.id];return <div className="sidebar-group" key={group.id}><button type="button" className="sidebar-group-toggle" aria-expanded={!collapsed} onClick={()=>toggleGroup(group.id)}><span>{group.label}</span><span className={`sidebar-chevron ${collapsed?'collapsed':''}`} aria-hidden="true">▾</span></button>{!collapsed&&group.items.map(item=><button key={item.value} className={state.panel===item.value?'selected':''} onClick={()=>{setContext(null);void send({type:'panel',value:item.value});}}><Icon name={item.icon}/><span>{item.label}</span>{item.desktopOnly&&<span className="sidebar-desktop-badge">Desktop</span>}<Icon name="forward" size={14}/></button>)}</div>;})}<div className="sidebar-bottom"><Icon name="shield" size={16}/><p>{workspace.name}<br/>{workspace.temporary?'Temporary, in memory.':'Stored on this device.'}</p></div></aside>
         <section className="panel-content"><div className="panel-top"><span className="eyebrow">ASTER / {state.panel==='menu'?'BROWSER':state.panel.toUpperCase()}</span><button className="text-button" onClick={()=>void send(settingsPanel(tab.url)?{type:'close-tab',id:tab.id}:{type:'panel',value:'none'})}>{settingsPanel(tab.url)?(state.panel==='extensions'?'Close extensions tab':'Close settings tab'):'Back to tab'} <Icon name="close" size={14}/></button></div>
-          <ErrorBoundary key={state.panel} label={state.panel} onReset={()=>void send({type:'panel',value:'none'})}><Suspense fallback={<div className="panel-loading" role="status">Loading panel…</div>}>
+          <ErrorBoundary key={state.panel} label={state.panel} onReset={()=>void send({type:'panel',value:'none'})}><Suspense fallback={<PanelSkeleton/>}>
           {state.panel==='performance'?<PerformancePage state={state}/>:state.panel==='extensions'?<ExtensionsPage key={state.activeWorkspaceId} state={state}/>: (['ai','research','study'].includes(state.panel))?<LearningPage key={state.activeWorkspaceId} state={state}/>:state.panel==='dashboard'?<><h1>Your dashboard</h1><WidgetBoard state={state} editable/><WidgetBoard state={state} zone="floating" editable/></>:state.panel==='studio'?<StudioPage key={state.activeWorkspaceId} state={state}/>:state.panel==='vault'?<VaultPage state={state}/>:state.panel==='developer'?<DeveloperPage key={state.activeId} state={state}/>:state.panel==='reader'?<ReaderPage state={state}/>:state.panel==='palette'?<CommandPalette state={state}/>:state.panel==='notes'||state.panel==='reading'?<ProductivityPage key={state.activeWorkspaceId+state.panel} state={state}/>:state.panel==='privacy'?<PrivacyPage state={state}/>:state.panel==='organize'?<OrganizationPage state={state}/>:state.panel==='sessions'?<SessionsPage state={state}/>:state.panel==='settings'?<SettingsPage settings={state.settings} notify={setNotice} clear={setConfirm}/>:state.panel==='menu'?<MenuPage tab={context?state.tabs.find(t=>t.id===context)??tab:tab} isContext={!!context} openPanel={openPanel} find={()=>{setFind('');void send({type:'panel',value:'none'});}}/>:state.panel==='security'?<SecurityPage tab={tab} privacy={state.privacy} openPrivacy={()=>openPanel('privacy')}/>:<LibraryPage panel={state.panel} state={state} navigate={navigate} clear={()=>setConfirm('clear-history')}/>}
           </Suspense></ErrorBoundary>
         </section></div>}
@@ -286,10 +293,12 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
 
 function LibraryPage({panel,state,navigate,clear}:{panel:Panel;state:Snapshot;navigate:(url:string)=>void;clear:()=>void}) {
   const [query,setQuery]=useState('');useEffect(()=>setQuery(''),[panel]);
+  const debouncedQuery=useDebouncedValue(query,150);
   const title=panel==='history'?'Your browsing history.':panel==='bookmarks'?'Worth coming back to.':'Your downloads.';
   const items=panel==='history'?state.history:state.bookmarks;
-  const filtered=items.filter(item=>`${item.title} ${item.url}`.toLowerCase().includes(query.toLowerCase()));
-  const downloads=state.downloads.filter(d=>`${d.filename} ${d.url}`.toLowerCase().includes(query.toLowerCase()));
+  const normalized=debouncedQuery.toLowerCase();
+  const filtered=items.filter(item=>`${item.title} ${item.url}`.toLowerCase().includes(normalized));
+  const downloads=state.downloads.filter(d=>`${d.filename} ${d.url}`.toLowerCase().includes(normalized));
   return <><h1>{title}</h1><p className="page-subtitle">{panel==='history'?'A local record of the places you’ve explored. Showing the latest 300 visits.':panel==='bookmarks'?'A personal collection of useful corners of the web. Showing up to 500 saved pages.':'Files you chose to save. Aster never opens downloads automatically.'}</p><div className="library-toolbar"><label className="filter-input"><Icon name="search" size={17}/><input aria-label={`Search ${panel}`} placeholder={`Search ${panel}`} value={query} onChange={e=>setQuery(e.target.value)}/></label>{panel==='history'&&<button className="text-button danger" onClick={clear} disabled={!state.history.length}><Icon name="trash" size={15}/> Clear history</button>}</div>
     {panel==='downloads'?<div className="record-list">{downloads.length?downloads.map(d=><div className="download-row" key={d.id}><span className="record-icon"><Icon name="download"/></span><div className="record-main"><strong>{d.filename}</strong><small>{domain(d.url)} · {new Date(d.started_at).toLocaleString()}</small><small>{d.state} · {bytes(d.received)}{d.total>0?` / ${bytes(d.total)}`:''}</small>{['progressing','paused'].includes(d.state)&&<progress max={d.total||1} value={d.received}/>}</div>{['progressing','paused'].includes(d.state)&&<><button onClick={()=>void send({type:'download-action',id:d.id,action:d.state==='paused'?'resume':'pause'})}>{d.state==='paused'?'Resume':'Pause'}</button><button onClick={()=>void send({type:'download-action',id:d.id,action:'cancel'})}>Cancel</button></>}{['interrupted','cancelled'].includes(d.state)&&<button onClick={()=>void send({type:'download-action',id:d.id,action:'retry'})}>Retry</button>}{d.state==='completed'&&<button onClick={()=>void send({type:'download-action',id:d.id,action:'open'})}>Open</button>}{d.state==='completed'&&<button onClick={()=>void send({type:'download-action',id:d.id,action:'reveal'})}><Icon name="folder" size={15}/> Show in folder</button>}</div>):<Empty icon="download" title={query?'No matching downloads':'Nothing downloaded yet'} text="Saved files will appear here with their source and progress."/>}</div>:<div className="record-list">{filtered.length?filtered.map(item=><div className="record-row" key={item.id}><button className="record-link" onClick={()=>navigate(item.url)}><SiteMark url={item.url}/><span className="record-main"><strong>{item.title}</strong><small>{item.url}</small></span>{'visited_at' in item&&<time>{new Date(item.visited_at).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</time>}<Icon name="arrow" size={16}/></button>{panel==='bookmarks'&&<IconButton icon="trash" label={`Remove ${item.title}`} onClick={()=>void send({type:'remove-bookmark',id:item.id})}/>}</div>):<Empty icon={panel==='history'?'history':'star'} title={query?'No matches found':panel==='history'?'A fresh start':'Save something worth keeping'} text={query?'Try another title or address.':panel==='history'?'Visit a website to begin your local history.':'Visit a page and click the star in the address bar, or press Ctrl+D.'}/>}</div>}
   </>;

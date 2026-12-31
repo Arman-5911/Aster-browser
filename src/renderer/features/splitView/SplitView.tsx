@@ -3,6 +3,7 @@ import type {Snapshot,Tab} from '../../../shared/types';
 import type {Split} from '../../../shared/workspace';
 import {paneRects,SPLIT_GAP} from '../../../shared/layout';
 import {send} from '../../store';
+import {isWebMode} from '../../webBridge';
 import {Icon,IconButton} from '../../components/Controls';
 
 export function SplitView({state}:{state:Snapshot}){
@@ -29,56 +30,39 @@ export function SplitView({state}:{state:Snapshot}){
     </div>
   </div>;
 }
-const FRAME_BLOCKED_HOSTS = [
-  'google.com', 'github.com', 'youtube.com', 'x.com', 'twitter.com', 'reddit.com',
-  'facebook.com', 'instagram.com', 'linkedin.com', 'notion.so', 'chatgpt.com',
-  'chat.openai.com', 'claude.ai', 'gemini.google.com', 'aistudio.google.com',
-  'stackoverflow.com', 'discord.com', 'slack.com', 'figma.com', 'bing.com',
-  'duckduckgo.com',
-];
-
-function isLikelyBlocked(url: string): boolean {
-  try {
-    const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
-    return FRAME_BLOCKED_HOSTS.some(b => host === b || host.endsWith('.' + b));
-  } catch {
-    return false;
-  }
-}
-
 export function PanePlaceholder({tab}:{tab:Tab}){
   const [query,setQuery]=useState('');
-  const [forceEmbed,setForceEmbed]=useState(false);
-  const [showFallback,setShowFallback]=useState(()=>isLikelyBlocked(tab.url));
+  const [showFallback,setShowFallback]=useState(false);
   const [frameKey,setFrameKey]=useState(0);
   useEffect(()=>{
-    setForceEmbed(false);
-    setShowFallback(isLikelyBlocked(tab.url));
+    setShowFallback(false);
   },[tab.url]);
   if(tab.floating)return <div className="pane-placeholder"><Icon name="external" size={26}/><h2>This tab has a little more room.</h2><p>It is open in a floating window.</p><button onClick={()=>void send({type:'dock-tab',id:tab.id})}>Bring back to browser</button><label><input type="checkbox" checked={tab.alwaysOnTop} onChange={e=>void send({type:'float-top',id:tab.id,value:e.target.checked})}/> Always on top</label></div>;
   if(tab.error)return <div className="pane-placeholder"><Icon name="globe" size={26}/><h2>Page unavailable</h2><p>{tab.error}</p><button onClick={()=>void send({type:'select-tab',id:tab.id}).then(()=>send({type:'reload'}))}>Try again</button></div>;
   if(tab.url!=='aster://newtab'){
+    if(!isWebMode()){
+      return <div className="pane-placeholder"><Icon name="globe" size={26}/><h2>{tab.loading?'Loading…':tab.title}</h2><p>{tab.url}</p></div>;
+    }
     const host=(()=>{try{return new URL(tab.url).hostname.replace(/^www\./,'');}catch{return tab.url;}})();
-    const blocked=showFallback&&!forceEmbed;
     return <div className="embed-viewport">
       <div className="embed-preview-bar">
         <span className="embed-preview-bar-url">Web preview · <strong>{host}</strong></span>
         <span className="embed-preview-bar-actions">
-          {!blocked&&<button type="button" onClick={()=>setFrameKey(k=>k+1)}>Reload preview</button>}
-          <button type="button" onClick={()=>{if(blocked){setForceEmbed(true);}else{setShowFallback(true);setForceEmbed(false);}}}>
-            {blocked?'Try embed anyway':'Not loading?'}
+          {!showFallback&&<button type="button" onClick={()=>setFrameKey(k=>k+1)}>Reload preview</button>}
+          <button type="button" onClick={()=>setShowFallback(prev=>!prev)}>
+            {showFallback?'Try embed anyway':'Not loading?'}
           </button>
           <a className="primary-link" href={tab.url} target="_blank" rel="noopener noreferrer">Open in new tab ↗</a>
         </span>
       </div>
-      {blocked?<div className="embed-fallback-card">
+      {showFallback?<div className="embed-fallback-card">
         <Icon name="globe" size={30}/>
         <h2>Preview blocked by {host}</h2>
         <p>Many websites restrict embedded previews inside another web page for security. You can open it directly in a new browser tab or save it to your Aster workspace.</p>
         <div className="embed-fallback-url">{tab.url}</div>
         <div className="embed-fallback-actions">
           <a href={tab.url} target="_blank" rel="noopener noreferrer">Open in new tab ↗</a>
-          <button type="button" onClick={()=>setForceEmbed(true)}>Try embed anyway</button>
+          <button type="button" onClick={()=>setShowFallback(false)}>Try embed anyway</button>
           <button type="button" onClick={()=>void send({type:'bookmark'})}><Icon name="star" size={14}/> Bookmark</button>
           <button type="button" onClick={()=>void send({type:'reading-add'})}>Save to reading list</button>
         </div>

@@ -6,7 +6,17 @@ import type { Bookmark, HistoryEntry, Download } from '../shared/types';
 import { checkpointSchema, windowSessionSchema, type Checkpoint, type WindowSession } from '../shared/workspace';
 import {permissionSchema,permissionValueSchema,type SitePermission,type PermissionValue} from '../shared/privacy';
 import type {Note,ReadingItem} from '../shared/productivity';
-const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
+import { escapeLikePattern } from '../shared/format';
+
+export type DatabaseStats = {
+  bookmarks: number;
+  history: number;
+  downloads: number;
+  sessions: number;
+  notes: number;
+  readingList: number;
+  aiCache: number;
+};
 
 export class Repository {
   private db: DatabaseSync;
@@ -72,7 +82,7 @@ export class Repository {
   removeBookmark(id: string,workspaceId='default') { this.db.prepare('DELETE FROM bookmarks WHERE id=? AND workspace_id=?').run(id,workspaceId); }
   history(query = '',workspaceId='default'): HistoryEntry[] {
     if (!query) return this.db.prepare('SELECT * FROM history WHERE workspace_id=? ORDER BY visited_at DESC LIMIT 300').all(workspaceId) as unknown as HistoryEntry[];
-    const pattern = `%${escapeLike(query)}%`;
+    const pattern = `%${escapeLikePattern(query)}%`;
     return this.db.prepare("SELECT * FROM history WHERE workspace_id=? AND (title LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\') ORDER BY visited_at DESC LIMIT 300").all(workspaceId, pattern, pattern) as unknown as HistoryEntry[];
   }
   visit(title: string, url: string,workspaceId='default') { this.db.prepare('INSERT INTO history VALUES(?,?,?,?,?)').run(randomUUID(),title.slice(0,500),url,Date.now(),workspaceId); }
@@ -119,6 +129,27 @@ export class Repository {
   aiCacheCount(scope:string){return Number(this.db.prepare('SELECT COUNT(*) AS count FROM ai_cache WHERE workspace_id=?').get(scope)?.count??0);}
   saveAICache(scope:string,signature:string,answer:string){this.db.prepare('INSERT OR REPLACE INTO ai_cache VALUES(?,?,?,?)').run(scope,signature,answer,Date.now());this.db.prepare('DELETE FROM ai_cache WHERE workspace_id=? AND signature NOT IN (SELECT signature FROM ai_cache WHERE workspace_id=? ORDER BY created_at DESC LIMIT 20)').run(scope,scope);}
   clearAICache(scope:string){this.db.prepare('DELETE FROM ai_cache WHERE workspace_id=?').run(scope);}
+  integrityCheck(): { ok: boolean; detail: string } {
+    const row = this.db.prepare('PRAGMA integrity_check').get() as { integrity_check?: string } | undefined;
+    const detail = String(row?.integrity_check ?? 'unknown');
+    return { ok: detail === 'ok', detail };
+  }
+  stats(): DatabaseStats {
+    const count = (table: string) => Number(this.db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count ?? 0);
+    return {
+      bookmarks: count('bookmarks'),
+      history: count('history'),
+      downloads: count('downloads'),
+      sessions: count('sessions'),
+      notes: count('notes'),
+      readingList: count('reading_list'),
+      aiCache: count('ai_cache'),
+    };
+  }
+  backup(destinationPath: string) {
+    if (!destinationPath.trim()) throw new Error('Backup destination path is required.');
+    this.db.prepare('VACUUM INTO ?').run(destinationPath);
+  }
   close() {
     if (this.closed) return;
     this.closed = true;
