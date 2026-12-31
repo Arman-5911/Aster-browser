@@ -12,7 +12,7 @@ import {
   moveOrderItem,
   resetNewTabPrefs,
   useBrowserPrefs,
-  type BrowserPrefs,
+  widgetTogglePatch,
   type NewTabAlign,
   type NewTabBgFit,
   type NewTabBgPattern,
@@ -30,7 +30,6 @@ import {
   type NewTabShortcutSize,
   type NewTabWidgetColumns,
   type NewTabWidgetGap,
-  type NewTabWidgetId,
   type NewTabWidth,
 } from '../features/settings/browserPrefs';
 
@@ -84,29 +83,6 @@ export const ORNAMENT_CHAR: Record<NewTabOrnament, string> = {
   none: '',
 };
 
-function widgetTogglePatch(id: NewTabWidgetId, enabled: boolean): Partial<BrowserPrefs> {
-  switch (id) {
-    case 'clock':
-      return { showStartClock: enabled };
-    case 'focus':
-      return { showStartFocus: enabled };
-    case 'scratchpad':
-      return { showStartScratchpad: enabled };
-    case 'snippets':
-      return { ntShowSnippets: enabled };
-    case 'checklist':
-      return { ntShowChecklist: enabled };
-    case 'worldclock':
-      return { ntShowWorldClock: enabled };
-    case 'stats':
-      return { ntShowStats: enabled };
-    case 'reading':
-      return { ntShowReading: enabled };
-    case 'quote':
-      return { ntShowQuote: enabled };
-  }
-}
-
 function DrawerSwitch({
   label,
   hint,
@@ -144,12 +120,16 @@ export function NewTabCustomizer({
   notify,
   openPanel,
   onEditShortcuts,
+  mouseEdit = false,
+  onStartMouseEdit,
 }: {
   state: Snapshot;
   onClose: () => void;
   notify: (message: string) => void;
   openPanel: (panel: Panel) => void;
   onEditShortcuts: () => void;
+  mouseEdit?: boolean;
+  onStartMouseEdit?: () => void;
 }) {
   const [prefs, updatePrefs] = useBrowserPrefs();
   const [tab, setTab] = useState<DrawerTab>('layout');
@@ -926,6 +906,42 @@ export function NewTabCustomizer({
 
         {tab === 'arrange' && (
           <>
+            {onStartMouseEdit && (
+              <div className="ntc-group ntc-panel-box">
+                <span className="ntc-label">Direct mouse edit (M-Edit)</span>
+                <small className="ntc-hint">
+                  Cut any section, widget, bar, or card with ×, drag corner handles to resize anything, and drag widget cards to reorder.
+                </small>
+                <div className="ntc-btn-row">
+                  <button
+                    type="button"
+                    className={mouseEdit ? '' : 'primary'}
+                    onClick={() => {
+                      onStartMouseEdit();
+                      onClose();
+                    }}
+                  >
+                    {mouseEdit ? 'Exit M-Edit' : 'Start M-Edit'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updatePrefs({
+                        ntWidgetSizes: {},
+                        ntSectionSizes: {},
+                        ntSearchCustomWidth: null,
+                        ntHeroScale: 100,
+                        ntShortcutsScale: 100,
+                      });
+                      notify('Custom sizes reset');
+                    }}
+                  >
+                    Reset sizes
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="ntc-group">
               <span className="ntc-label">Page sections order</span>
               <small className="ntc-hint">Reorder or hide major blocks on your New Tab page.</small>

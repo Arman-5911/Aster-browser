@@ -1002,3 +1002,257 @@
   font-size: 11px;
   padding: 6px 10px;
 }
+
+/* Footer actions & floating pill group */
+.start-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.start-footer-actions button.active {
+  color: var(--accent);
+  font-weight: 600;
+}
+.nt-fab-group {
+  position: fixed;
+  right: 18px;
+  bottom: 40px;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nt-fab-group .nt-customize-fab {
+  position: static;
+}
+.nt-customize-fab.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Mouse Edit (M-Edit) direct canvas editing */
+.nt-medit-active {
+  padding-bottom: 72px !important;
+}
+body.nt-medit-dragging,
+body.nt-medit-dragging * {
+  user-select: none !important;
+  cursor: nwse-resize !important;
+}
+
+.nt-medit-box,
+.special-widget-slot.nt-medit-widget {
+  position: relative;
+  border-radius: calc(var(--radius-md) + 2px);
+  outline: 1.5px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 4px;
+  transition: outline-color 120ms ease, background-color 120ms ease;
+}
+.nt-medit-box:hover,
+.special-widget-slot.nt-medit-widget:hover {
+  outline-color: var(--accent);
+}
+.nt-medit-box.is-resizing,
+.special-widget-slot.nt-medit-widget.is-resizing {
+  outline-style: solid;
+  outline-color: var(--accent);
+  z-index: 12;
+}
+.nt-medit-box > .nt-medit-box {
+  outline-offset: 2px;
+}
+.nt-hero-copy {
+  display: inline-block;
+  width: 100%;
+}
+.nt-hero-copy h1 {
+  font-size: 3.1em;
+}
+.nt-search-frame {
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+.nt-align-left .nt-search-frame {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+/* Widget slot flex filling so minHeight resize stretches the card neatly */
+.special-widget-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.special-widget-slot > .special-widget-card {
+  flex: 1;
+}
+.special-widget-slot.nt-medit-widget {
+  cursor: grab;
+}
+.special-widget-slot.nt-medit-widget:active {
+  cursor: grabbing;
+}
+.special-widget-slot.is-dragging {
+  opacity: 0.45;
+}
+.special-widget-slot.is-drag-over {
+  outline: 2px solid var(--accent);
+  outline-offset: 6px;
+}
+
+/* M-Edit floating chrome badge & cut button */
+.nt-medit-chrome {
+  position: absolute;
+  top: -12px;
+  right: 8px;
+  left: 8px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.nt-medit-badge {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--bg-elevated);
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border-subtle));
+  color: var(--accent);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: var(--shadow-sm);
+}
+.nt-medit-cut {
+  pointer-events: auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #e05252 60%, var(--border-subtle));
+  background: var(--bg-elevated);
+  color: #e05252;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow-sm);
+}
+.nt-medit-cut:hover {
+  background: #e05252;
+  color: #fff;
+  border-color: #e05252;
+}
+
+/* Drag resize handles */
+.nt-medit-handle {
+  position: absolute;
+  z-index: 16;
+  padding: 0;
+  border: 1.5px solid var(--accent);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+}
+.nt-medit-handle.axis-both {
+  right: -6px;
+  bottom: -6px;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  cursor: nwse-resize;
+}
+.nt-medit-handle.axis-x {
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 28px;
+  border-radius: 999px;
+  cursor: ew-resize;
+}
+.nt-medit-handle.axis-y {
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  width: 30px;
+  height: 10px;
+  border-radius: 999px;
+  cursor: ns-resize;
+}
+.nt-medit-handle:hover {
+  background: var(--accent);
+}
+
+/* Live size readout badge during drag */
+.nt-medit-readout {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 18;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  pointer-events: none;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Floating bottom-center M-Edit action toolbar */
+.nt-medit-toolbar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 35;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 10px 8px 14px;
+  max-width: calc(100vw - 24px);
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+.nt-medit-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.nt-medit-title strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.nt-medit-title span {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+@media (max-width: 760px) {
+  .nt-medit-title span {
+    display: none;
+  }
+}
+.nt-medit-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+.nt-medit-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.nt-medit-actions button {
+  padding: 5px 10px;
+  font-size: 11px;
+  white-space: nowrap;
+}

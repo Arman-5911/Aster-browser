@@ -27,7 +27,8 @@ import {CustomTokens} from './components/CustomTokens';
 import {StatusStrip} from './components/StatusStrip';
 import {StartSpecialWidgets} from './components/FocusTimerCard';
 import {NewTabCustomizer, ORNAMENT_CHAR} from './components/NewTabCustomizer';
-import {resolveCustomSearchInput, useBrowserPrefs} from './features/settings/browserPrefs';
+import {MEditFrame, MEditToolbar} from './components/MouseEdit';
+import {resolveCustomSearchInput, useBrowserPrefs, type BrowserPrefs, type NewTabSectionId} from './features/settings/browserPrefs';
 
 const SettingsCenter = lazy(() => import('./features/settings/SettingsCenter').then(m => ({ default: m.SettingsCenter })));
 
@@ -300,13 +301,85 @@ function timeGreeting(date:Date):string{
 }
 
 function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s:string)=>void;openPanel:(p:Panel)=>void;notify:(s:string)=>void}) {
-  const [prefs]=useBrowserPrefs();
+  const [prefs,updatePrefs]=useBrowserPrefs();
   const [query,setQuery]=useState('');const [now,setNow]=useState(new Date());
   const [editingLinks,setEditingLinks]=useState(false);
   const [customizerOpen,setCustomizerOpen]=useState(false);
+  const [mouseEdit,setMouseEdit]=useState(false);
+  const [undoStack,setUndoStack]=useState<{prefs:BrowserPrefs;showBookmarks:boolean;showRecent:boolean}[]>([]);
   const [linkDraft,setLinkDraft]=useState<{index:number|null;name:string;url:string}|null>(null);
   const [linkError,setLinkError]=useState('');
   useEffect(()=>{const id=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(id);},[]);
+  useEffect(()=>{
+    const onKey=(ev:KeyboardEvent)=>{
+      if(ev.key==='Escape'&&mouseEdit){setMouseEdit(false);return;}
+      if(ev.altKey&&ev.key.toLowerCase()==='m'){
+        const tag=(ev.target as HTMLElement|null)?.tagName;
+        if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
+        ev.preventDefault();
+        setMouseEdit(v=>!v);
+      }
+    };
+    window.addEventListener('keydown',onKey);
+    return()=>window.removeEventListener('keydown',onKey);
+  },[mouseEdit]);
+  const pushUndo=()=>{
+    setUndoStack(prev=>[...prev.slice(-24),{prefs,showBookmarks:state.settings.showBookmarks,showRecent:state.settings.showRecent}]);
+  };
+  const handleUndo=()=>{
+    setUndoStack(prev=>{
+      if(!prev.length)return prev;
+      const last=prev[prev.length-1];
+      updatePrefs(last.prefs);
+      if(last.showBookmarks!==state.settings.showBookmarks||last.showRecent!==state.settings.showRecent){
+        void send({type:'settings-patch',value:{showBookmarks:last.showBookmarks,showRecent:last.showRecent}});
+      }
+      notify('Undid last change');
+      return prev.slice(0,-1);
+    });
+  };
+  const hiddenCount=[
+    !prefs.ntShowTopBar,
+    !prefs.ntShowHero,
+    !prefs.ntShowSearch,
+    !prefs.ntShowShortcuts,
+    !prefs.ntShowFooter,
+    !state.settings.showBookmarks,
+    !state.settings.showRecent,
+  ].filter(Boolean).length+prefs.ntHiddenSections.length;
+  const handleRestoreAll=()=>{
+    pushUndo();
+    updatePrefs({
+      ntShowTopBar:true,
+      ntShowHero:true,
+      ntShowSearch:true,
+      ntShowShortcuts:true,
+      ntShowFooter:true,
+      ntHiddenSections:[],
+      showStartClock:true,
+      showStartFocus:true,
+    });
+    void send({type:'settings-patch',value:{showBookmarks:true,showRecent:true}});
+    notify('Restored cut items');
+  };
+  const handleResetSizes=()=>{
+    pushUndo();
+    updatePrefs({
+      ntWidgetSizes:{},
+      ntSectionSizes:{},
+      ntSearchCustomWidth:null,
+      ntHeroScale:100,
+      ntShortcutsScale:100,
+    });
+    notify('Reset custom sizes');
+  };
+  const hideSection=(id:NewTabSectionId,label:string)=>{
+    pushUndo();
+    if(!prefs.ntHiddenSections.includes(id)){
+      updatePrefs({ntHiddenSections:[...prefs.ntHiddenSections,id]});
+    }
+    notify(`Cut "${label}" — use Undo or Restore to bring it back`);
+  };
   const recent=[...new Map(state.history.map(h=>[h.url,h])).values()].slice(0,3);
   const studio=resolveStudio(state.settings,state.activeWorkspaceId,state.tabs.find(t=>t.id===state.activeId)?.url);
   const saveLinks=(next:Settings['quickLinks'],msg:string)=>{
@@ -365,6 +438,7 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
     !prefs.ntShowShortcutLabels?'nt-hide-sc-labels':'',
     hasCustomWp?'nt-has-wallpaper':'',
     customizerOpen?'nt-customizer-open':'',
+    mouseEdit?'nt-medit-active':'',
   ].filter(Boolean).join(' ');
   const startInlineStyle=prefs.ntBgStyle==='custom-gradient'
     ? {background:`linear-gradient(${prefs.ntBgAngle}deg, ${prefs.ntBgColorA}, ${prefs.ntBgColorB})`}
@@ -401,15 +475,26 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
     </>
   );
   const customizeFab=(
-    <button
-      type="button"
-      className="nt-customize-fab"
-      aria-expanded={customizerOpen}
-      onClick={()=>setCustomizerOpen(v=>!v)}
-    >
-      <Icon name="settings" size={14}/>
-      <span>{customizerOpen?'Done':'Customize'}</span>
-    </button>
+    <div className="nt-fab-group">
+      <button
+        type="button"
+        className={`nt-customize-fab ${mouseEdit?'active':''}`}
+        aria-pressed={mouseEdit}
+        title="Toggle Mouse Edit mode (Alt+M)"
+        onClick={()=>setMouseEdit(v=>!v)}
+      >
+        <span>{mouseEdit?'Exit M-Edit':'M-Edit'}</span>
+      </button>
+      <button
+        type="button"
+        className="nt-customize-fab"
+        aria-expanded={customizerOpen}
+        onClick={()=>setCustomizerOpen(v=>!v)}
+      >
+        <Icon name="settings" size={14}/>
+        <span>{customizerOpen?'Done':'Customize'}</span>
+      </button>
+    </div>
   );
   const drawer=customizerOpen&&(
     <NewTabCustomizer
@@ -417,46 +502,182 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
       onClose={()=>setCustomizerOpen(false)}
       notify={notify}
       openPanel={openPanel}
+      mouseEdit={mouseEdit}
+      onStartMouseEdit={()=>setMouseEdit(v=>!v)}
       onEditShortcuts={()=>{setEditingLinks(true);setLinkDraft(null);setLinkError('');}}
     />
   );
-  const widgetsBlock=<StartSpecialWidgets state={state} navigate={navigate} openPanel={openPanel} notify={notify}/>;
+  const sectionWidthStyle=(id:NewTabSectionId)=>{
+    const s=prefs.ntSectionSizes[id];
+    if(!s)return undefined;
+    return {
+      maxWidth:s.maxWidthPx?`${s.maxWidthPx}px`:undefined,
+      minHeight:s.minHeight?`${s.minHeight}px`:undefined,
+      width:'100%',
+      marginLeft:prefs.ntAlign==='left'?0:'auto',
+      marginRight:prefs.ntAlign==='left'?0:'auto',
+    };
+  };
+  const resizeSectionWidth=(id:NewTabSectionId,dx:number,rect:DOMRect)=>{
+    const next=Math.max(320,Math.min(1280,Math.round(rect.width+dx*(prefs.ntAlign==='center'?2:1))));
+    updatePrefs({ntSectionSizes:{...prefs.ntSectionSizes,[id]:{...prefs.ntSectionSizes[id],maxWidthPx:next}}});
+  };
+  const widgetsBlock=<StartSpecialWidgets state={state} navigate={navigate} openPanel={openPanel} notify={notify} mouseEdit={mouseEdit} onBeforeMutate={pushUndo}/>;
   const effectiveOrder=isDashboard&&prefs.ntSectionOrder.indexOf('widgets')>prefs.ntSectionOrder.indexOf('hero')
     ? ['widgets' as const,...prefs.ntSectionOrder.filter(id=>id!=='widgets')]
     : prefs.ntSectionOrder;
-  const renderSection=(id:'hero'|'widgets'|'collections'|'modes')=>{
+  const renderSection=(id:NewTabSectionId)=>{
     if(id==='hero'){
       if(sectionHidden('hero'))return null;
-      return <div key="hero" className="hero">
-        {prefs.ntShowHero&&<>
-          {prefs.ntShowOrnament&&ornament&&<div className="hero-ornament" aria-hidden="true"><span>{ornament}</span></div>}
-          <p className="eyebrow">LESS NOISE. MORE POSSIBILITY.</p>
-          <h1>{headingContent}</h1>
-          {prefs.ntSubtitle.trim()&&<p className="hero-subtitle">{prefs.ntSubtitle}</p>}
-        </>}
-        {prefs.ntShowSearch&&<>
-          <form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search" size={20}/><SearchInput state={state} aria-label="Search the web" value={query} onChange={e=>setQuery(e.target.value)} placeholder={prefs.ntSearchPlaceholder}/><button aria-label="Search" type="submit"><Icon name="arrow" size={19}/></button></form>
-          {!isMinimal&&<div className="search-caption">Search with {({duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'})[state.settings.searchEngine]}<span>·</span>Your search is sent when you press Enter</div>}
-        </>}
-        {prefs.ntShowShortcuts&&<div className="quick-links-wrap">
-          <div className="quick-links">{state.settings.quickLinks.map((link,index)=><div className="quick-link-tile" key={link.url+link.name+index}><button className="quick-link-main" onClick={()=>editingLinks?setLinkDraft({index,name:link.name,url:link.url}):navigate(link.url)}><span className="quick-icon">{link.name.slice(0,1)}</span><span className="quick-label">{link.name}</span>{prefs.ntShortcutLayout==='cards'&&<small className="quick-domain">{domain(link.url)}</small>}</button>{editingLinks&&<div className="quick-link-actions"><button type="button" aria-label={`Edit ${link.name}`} title="Edit" onClick={()=>setLinkDraft({index,name:link.name,url:link.url})}>✎</button><button type="button" aria-label={`Remove ${link.name}`} title="Remove" onClick={()=>saveLinks(state.settings.quickLinks.filter((_,i)=>i!==index),'Shortcut removed')}>×</button></div>}</div>)}{state.settings.quickLinks.length<8&&<button className="quick-link-main" onClick={()=>{setLinkError('');setLinkDraft({index:null,name:'',url:''});}}><span className="quick-icon add"><Icon name="plus" size={22}/></span><span className="quick-label">Add site</span></button>}</div>
-          <button type="button" className="quick-links-edit-toggle" onClick={()=>{setEditingLinks(v=>!v);setLinkDraft(null);setLinkError('');}}>{editingLinks?'Done editing':'Edit shortcuts'}</button>
-          {linkDraft&&<form className="quick-link-form" onSubmit={submitLink}><input autoFocus aria-label="Shortcut name" maxLength={30} placeholder="Name (e.g. MDN)" value={linkDraft.name} onChange={e=>setLinkDraft({...linkDraft,name:e.target.value})}/><input aria-label="Shortcut URL" maxLength={2048} placeholder="https://example.com" value={linkDraft.url} onChange={e=>setLinkDraft({...linkDraft,url:e.target.value})}/><button type="submit" className="primary">{linkDraft.index===null?'Add':'Save'}</button><button type="button" onClick={()=>{setLinkDraft(null);setLinkError('');}}>Cancel</button><button type="button" className="quick-link-close" aria-label="Close shortcut form" onClick={()=>{setLinkDraft(null);setLinkError('');}}><Icon name="close" size={14}/></button>{linkError&&<span className="quick-link-error" role="alert">{linkError}</span>}</form>}
-        </div>}
-      </div>;
+      return <MEditFrame
+        key="hero"
+        active={mouseEdit}
+        label="Hero section"
+        className="hero"
+        style={sectionWidthStyle('hero')}
+        onCut={()=>hideSection('hero','Hero section')}
+        onResizeStart={pushUndo}
+        onResize={(dx,_dy,rect)=>resizeSectionWidth('hero',dx,rect)}
+        resizeAxis="x"
+        resizeLabel={prefs.ntSectionSizes.hero?.maxWidthPx?`${prefs.ntSectionSizes.hero.maxWidthPx}px`:undefined}
+      >
+        {prefs.ntShowHero&&(
+          <MEditFrame
+            active={mouseEdit}
+            label="Greeting"
+            className="nt-hero-copy"
+            style={prefs.ntHeroScale!==100?{fontSize:`${prefs.ntHeroScale}%`}:undefined}
+            onCut={()=>{pushUndo();updatePrefs({ntShowHero:false});notify('Cut greeting');}}
+            onResizeStart={pushUndo}
+            onResize={(_dx,dy)=>{
+              const next=Math.max(75,Math.min(145,Math.round(prefs.ntHeroScale+dy*0.35)));
+              updatePrefs({ntHeroScale:next});
+            }}
+            resizeAxis="y"
+            resizeLabel={`${prefs.ntHeroScale}%`}
+          >
+            {prefs.ntShowOrnament&&ornament&&<div className="hero-ornament" aria-hidden="true"><span>{ornament}</span></div>}
+            <p className="eyebrow">LESS NOISE. MORE POSSIBILITY.</p>
+            <h1>{headingContent}</h1>
+            {prefs.ntSubtitle.trim()&&<p className="hero-subtitle">{prefs.ntSubtitle}</p>}
+          </MEditFrame>
+        )}
+        {prefs.ntShowSearch&&(
+          <MEditFrame
+            active={mouseEdit}
+            label="Search bar"
+            className="nt-search-frame"
+            onCut={()=>{pushUndo();updatePrefs({ntShowSearch:false});notify('Cut search bar');}}
+            onResizeStart={pushUndo}
+            onResize={(dx,_dy,rect)=>{
+              const base=prefs.ntSearchCustomWidth??Math.round(rect.width);
+              const next=Math.max(260,Math.min(960,Math.round(base+dx*(prefs.ntAlign==='center'?2:1))));
+              updatePrefs({ntSearchCustomWidth:next});
+            }}
+            resizeAxis="x"
+            resizeLabel={prefs.ntSearchCustomWidth?`${prefs.ntSearchCustomWidth}px`:undefined}
+          >
+            <form
+              className="start-search"
+              style={prefs.ntSearchCustomWidth?{maxWidth:`${prefs.ntSearchCustomWidth}px`}:undefined}
+              onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}
+            >
+              <Icon name="search" size={20}/>
+              <SearchInput state={state} aria-label="Search the web" value={query} onChange={e=>setQuery(e.target.value)} placeholder={prefs.ntSearchPlaceholder}/>
+              <button aria-label="Search" type="submit"><Icon name="arrow" size={19}/></button>
+            </form>
+            {!isMinimal&&<div className="search-caption">Search with {({duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'})[state.settings.searchEngine]}<span>·</span>Your search is sent when you press Enter</div>}
+          </MEditFrame>
+        )}
+        {prefs.ntShowShortcuts&&(
+          <MEditFrame
+            active={mouseEdit}
+            label="Shortcuts"
+            className="quick-links-wrap"
+            style={prefs.ntShortcutsScale!==100?{transform:`scale(${prefs.ntShortcutsScale/100})`,transformOrigin:prefs.ntAlign==='left'?'left top':'center top'}:undefined}
+            onCut={()=>{pushUndo();updatePrefs({ntShowShortcuts:false});notify('Cut shortcuts');}}
+            onResizeStart={pushUndo}
+            onResize={(dx,dy)=>{
+              const next=Math.max(75,Math.min(140,Math.round(prefs.ntShortcutsScale+(dx+dy)*0.15)));
+              updatePrefs({ntShortcutsScale:next});
+            }}
+            resizeAxis="both"
+            resizeLabel={`${prefs.ntShortcutsScale}%`}
+          >
+            <div className="quick-links">{state.settings.quickLinks.map((link,index)=><div className="quick-link-tile" key={link.url+link.name+index}><button className="quick-link-main" onClick={()=>editingLinks?setLinkDraft({index,name:link.name,url:link.url}):navigate(link.url)}><span className="quick-icon">{link.name.slice(0,1)}</span><span className="quick-label">{link.name}</span>{prefs.ntShortcutLayout==='cards'&&<small className="quick-domain">{domain(link.url)}</small>}</button>{editingLinks&&<div className="quick-link-actions"><button type="button" aria-label={`Edit ${link.name}`} title="Edit" onClick={()=>setLinkDraft({index,name:link.name,url:link.url})}>✎</button><button type="button" aria-label={`Remove ${link.name}`} title="Remove" onClick={()=>saveLinks(state.settings.quickLinks.filter((_,i)=>i!==index),'Shortcut removed')}>×</button></div>}</div>)}{state.settings.quickLinks.length<8&&<button className="quick-link-main" onClick={()=>{setLinkError('');setLinkDraft({index:null,name:'',url:''});}}><span className="quick-icon add"><Icon name="plus" size={22}/></span><span className="quick-label">Add site</span></button>}</div>
+            <button type="button" className="quick-links-edit-toggle" onClick={()=>{setEditingLinks(v=>!v);setLinkDraft(null);setLinkError('');}}>{editingLinks?'Done editing':'Edit shortcuts'}</button>
+            {linkDraft&&<form className="quick-link-form" onSubmit={submitLink}><input autoFocus aria-label="Shortcut name" maxLength={30} placeholder="Name (e.g. MDN)" value={linkDraft.name} onChange={e=>setLinkDraft({...linkDraft,name:e.target.value})}/><input aria-label="Shortcut URL" maxLength={2048} placeholder="https://example.com" value={linkDraft.url} onChange={e=>setLinkDraft({...linkDraft,url:e.target.value})}/><button type="submit" className="primary">{linkDraft.index===null?'Add':'Save'}</button><button type="button" onClick={()=>{setLinkDraft(null);setLinkError('');}}>Cancel</button><button type="button" className="quick-link-close" aria-label="Close shortcut form" onClick={()=>{setLinkDraft(null);setLinkError('');}}><Icon name="close" size={14}/></button>{linkError&&<span className="quick-link-error" role="alert">{linkError}</span>}</form>}
+          </MEditFrame>
+        )}
+      </MEditFrame>;
     }
     if(id==='widgets'){
       if(isMinimal||sectionHidden('widgets'))return null;
-      return <div key="widgets" className={isDashboard?'nt-dashboard-widgets':undefined}>{widgetsBlock}</div>;
+      return <MEditFrame
+        key="widgets"
+        active={mouseEdit}
+        label="Widgets grid"
+        className={isDashboard?'nt-dashboard-widgets':''}
+        style={sectionWidthStyle('widgets')}
+        onCut={()=>hideSection('widgets','Widgets grid')}
+        onResizeStart={pushUndo}
+        onResize={(dx,_dy,rect)=>resizeSectionWidth('widgets',dx,rect)}
+        resizeAxis="x"
+        resizeLabel={prefs.ntSectionSizes.widgets?.maxWidthPx?`${prefs.ntSectionSizes.widgets.maxWidthPx}px`:undefined}
+      >
+        {widgetsBlock}
+      </MEditFrame>;
     }
     if(id==='collections'){
       if(!showCollections)return null;
-      return <div key="collections" className="start-collections">{state.settings.showBookmarks&&<section><div className="section-heading"><h2><Icon name="star" size={16}/> Your bookmarks</h2><button onClick={()=>openPanel('bookmarks')}>View all <Icon name="forward" size={14}/></button></div>{state.bookmarks.length?<div className="preview-list">{state.bookmarks.slice(0,3).map(b=><button key={b.id} onClick={()=>navigate(b.url)}><SiteMark url={b.url}/><span><strong>{b.title}</strong><small>{domain(b.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="star" size={21}/></span><h3>Keep the good finds.</h3><p>Save a page with <kbd>Ctrl D</kbd>.<br/>Your favorites will feel at home here.</p></div>}</section>}
-        {state.settings.showRecent&&<section><div className="section-heading"><h2><Icon name="history" size={16}/> Pick up where you left off</h2><button onClick={()=>openPanel('history')}>History <Icon name="forward" size={14}/></button></div>{recent.length?<div className="preview-list">{recent.map(h=><button key={h.id} onClick={()=>navigate(h.url)}><SiteMark url={h.url}/><span><strong>{h.title}</strong><small>{domain(h.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="globe" size={21}/></span><h3>Your next chapter starts here.</h3><p>{state.settings.recordHistory?'The places you visit will appear here.':'History recording is turned off.'}<br/>A clean slate, with room to wander.</p></div>}</section>}</div>;
+      return <MEditFrame
+        key="collections"
+        active={mouseEdit}
+        label="Bookmarks & History"
+        style={sectionWidthStyle('collections')}
+        onCut={()=>hideSection('collections','Bookmarks & History')}
+        onResizeStart={pushUndo}
+        onResize={(dx,_dy,rect)=>resizeSectionWidth('collections',dx,rect)}
+        resizeAxis="x"
+        resizeLabel={prefs.ntSectionSizes.collections?.maxWidthPx?`${prefs.ntSectionSizes.collections.maxWidthPx}px`:undefined}
+      >
+        <div className="start-collections">
+          {state.settings.showBookmarks&&(
+            <MEditFrame
+              active={mouseEdit}
+              label="Bookmarks card"
+              onCut={()=>{pushUndo();void send({type:'settings-patch',value:{showBookmarks:false}});notify('Cut bookmarks card');}}
+            >
+              <section><div className="section-heading"><h2><Icon name="star" size={16}/> Your bookmarks</h2><button onClick={()=>openPanel('bookmarks')}>View all <Icon name="forward" size={14}/></button></div>{state.bookmarks.length?<div className="preview-list">{state.bookmarks.slice(0,3).map(b=><button key={b.id} onClick={()=>navigate(b.url)}><SiteMark url={b.url}/><span><strong>{b.title}</strong><small>{domain(b.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="star" size={21}/></span><h3>Keep the good finds.</h3><p>Save a page with <kbd>Ctrl D</kbd>.<br/>Your favorites will feel at home here.</p></div>}</section>
+            </MEditFrame>
+          )}
+          {state.settings.showRecent&&(
+            <MEditFrame
+              active={mouseEdit}
+              label="History card"
+              onCut={()=>{pushUndo();void send({type:'settings-patch',value:{showRecent:false}});notify('Cut history card');}}
+            >
+              <section><div className="section-heading"><h2><Icon name="history" size={16}/> Pick up where you left off</h2><button onClick={()=>openPanel('history')}>History <Icon name="forward" size={14}/></button></div>{recent.length?<div className="preview-list">{recent.map(h=><button key={h.id} onClick={()=>navigate(h.url)}><SiteMark url={h.url}/><span><strong>{h.title}</strong><small>{domain(h.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="globe" size={21}/></span><h3>Your next chapter starts here.</h3><p>{state.settings.recordHistory?'The places you visit will appear here.':'History recording is turned off.'}<br/>A clean slate, with room to wander.</p></div>}</section>
+            </MEditFrame>
+          )}
+        </div>
+      </MEditFrame>;
     }
     if(id==='modes'){
       if(isMinimal||isFocus||sectionHidden('modes')||studio.interfaceStyle!=='modern')return null;
-      return <div key="modes" className="start-mode-links"><button onClick={()=>openPanel('research')}><Icon name="folder" size={17}/><span>Research<small>Keep your ideas together</small></span><Icon name="forward" size={14}/></button><button onClick={()=>openPanel('study')}><Icon name="globe" size={17}/><span>Focus<small>A little less distraction</small></span><Icon name="forward" size={14}/></button></div>;
+      return <MEditFrame
+        key="modes"
+        active={mouseEdit}
+        label="Mode links"
+        style={sectionWidthStyle('modes')}
+        onCut={()=>hideSection('modes','Mode links')}
+        onResizeStart={pushUndo}
+        onResize={(dx,_dy,rect)=>resizeSectionWidth('modes',dx,rect)}
+        resizeAxis="x"
+        resizeLabel={prefs.ntSectionSizes.modes?.maxWidthPx?`${prefs.ntSectionSizes.modes.maxWidthPx}px`:undefined}
+      >
+        <div className="start-mode-links"><button onClick={()=>openPanel('research')}><Icon name="folder" size={17}/><span>Research<small>Keep your ideas together</small></span><Icon name="forward" size={14}/></button><button onClick={()=>openPanel('study')}><Icon name="globe" size={17}/><span>Focus<small>A little less distraction</small></span><Icon name="forward" size={14}/></button></div>
+      </MEditFrame>;
     }
     return null;
   };
@@ -464,11 +685,20 @@ function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s
   return <div className={startClasses} style={startInlineStyle} data-background={state.settings.startBackground} data-wallpaper={!!state.settings.wallpaper||hasCustomWp}>
     {wpLayer}
     <div className="nt-inner">
-      {prefs.ntShowTopBar&&<div className="start-top"><span className="eyebrow"><span className="small-dot"/> A FRESH PERSPECTIVE</span><span>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</span></div>}
+      {prefs.ntShowTopBar&&(
+        <MEditFrame active={mouseEdit} label="Top bar" onCut={()=>{pushUndo();updatePrefs({ntShowTopBar:false});notify('Cut top bar');}}>
+          <div className="start-top"><span className="eyebrow"><span className="small-dot"/> A FRESH PERSPECTIVE</span><span>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</span></div>
+        </MEditFrame>
+      )}
       {effectiveOrder.map(renderSection)}
-      {prefs.ntShowFooter&&<footer className="start-footer"><span><Icon name="shield" size={14}/> Local by default. Thoughtful by design.</span><button onClick={()=>setCustomizerOpen(v=>!v)}><Icon name="settings" size={14}/> Customize New Tab</button></footer>}
+      {prefs.ntShowFooter&&(
+        <MEditFrame active={mouseEdit} label="Footer bar" onCut={()=>{pushUndo();updatePrefs({ntShowFooter:false});notify('Cut footer bar');}}>
+          <footer className="start-footer"><span><Icon name="shield" size={14}/> Local by default. Thoughtful by design.</span><div className="start-footer-actions"><button type="button" className={mouseEdit?'active':''} aria-pressed={mouseEdit} title="Toggle Mouse Edit mode (Alt+M)" onClick={()=>setMouseEdit(v=>!v)}>{mouseEdit?'Exit M-Edit':'M-Edit'}</button><button type="button" onClick={()=>setCustomizerOpen(v=>!v)}><Icon name="settings" size={14}/> Customize New Tab</button></div></footer>
+        </MEditFrame>
+      )}
     </div>
-    {!prefs.ntShowFooter&&customizeFab}
+    {!prefs.ntShowFooter&&!mouseEdit&&customizeFab}
+    {mouseEdit&&<MEditToolbar canUndo={undoStack.length>0} hiddenCount={hiddenCount} onUndo={handleUndo} onRestoreAll={handleRestoreAll} onResetSizes={handleResetSizes} onDone={()=>setMouseEdit(false)}/>}
     {drawer}
   </div>;
 }

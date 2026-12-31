@@ -1,10 +1,12 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type FormEvent } from 'react';
 import type { Panel, Snapshot } from '../../shared/types';
 import { Icon } from './Controls';
+import { startPointerResize } from './MouseEdit';
 import {
   copySnippetText,
   moveOrderItem,
   useBrowserPrefs,
+  widgetTogglePatch,
   type BrowserPrefs,
   type NewTabWidgetId,
 } from '../features/settings/browserPrefs';
@@ -125,11 +127,15 @@ export function StartSpecialWidgets({
   navigate,
   openPanel,
   notify,
+  mouseEdit = false,
+  onBeforeMutate,
 }: {
   state?: Snapshot;
   navigate?: (url: string) => void;
   openPanel?: (panel: Panel) => void;
   notify: (message: string) => void;
+  mouseEdit?: boolean;
+  onBeforeMutate?: () => void;
 }) {
   const [prefs, updatePrefs] = useBrowserPrefs();
   const [now, setNow] = useState(() => new Date());
@@ -137,6 +143,10 @@ export function StartSpecialWidgets({
   const [running, setRunning] = useState(false);
   const [taskDraft, setTaskDraft] = useState('');
   const [quoteOffset, setQuoteOffset] = useState(0);
+  const [dragId, setDragId] = useState<NewTabWidgetId | null>(null);
+  const [dragOverId, setDragOverId] = useState<NewTabWidgetId | null>(null);
+  const [resizingId, setResizingId] = useState<NewTabWidgetId | null>(null);
+  const [resizeNote, setResizeNote] = useState('');
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -518,14 +528,156 @@ export function StartSpecialWidgets({
     }
   };
 
+  const reorderByDrop = (source: NewTabWidgetId, target: NewTabWidgetId) => {
+    if (source === target) return;
+    const order = [...prefs.ntWidgetOrder];
+    const from = order.indexOf(source);
+    const to = order.indexOf(target);
+    if (from === -1 || to === -1) return;
+    onBeforeMutate?.();
+    const [moved] = order.splice(from, 1);
+    order.splice(to, 0, moved);
+    updatePrefs({ ntWidgetOrder: order });
+  };
+
+  const handleWidgetResize = (e: ReactPointerEvent<HTMLButtonElement>, id: NewTabWidgetId) => {
+    const slot = e.currentTarget.closest('.special-widget-slot') as HTMLElement | null;
+    if (!slot) return;
+    const rect = slot.getBoundingClientRect();
+    const prev = prefs.ntWidgetSizes[id] ?? {};
+    const startHeight = prev.minHeight ?? Math.round(rect.height);
+    const startSpan = prev.colSpan ?? 1;
+    const gridEl = slot.parentElement;
+    const gridWidth = gridEl?.getBoundingClientRect().width ?? 900;
+    const colUnit = Math.max(180, gridWidth / 3);
+    onBeforeMutate?.();
+    setResizingId(id);
+    setResizeNote(`${startSpan > 1 ? `Span ${startSpan} · ` : ''}${startHeight}px`);
+    startPointerResize(
+      e,
+      (dx, dy) => {
+        const nextHeight = Math.max(110, Math.min(560, Math.round(startHeight + dy)));
+        const spanDelta = Math.round(dx / (colUnit * 0.65));
+        const nextSpan = Math.max(1, Math.min(3, startSpan + spanDelta));
+        setResizeNote(`${nextSpan > 1 ? `Span ${nextSpan} · ` : ''}${nextHeight}px`);
+        updatePrefs({
+          ntWidgetSizes: {
+            ...prefs.ntWidgetSizes,
+            [id]: { colSpan: nextSpan, minHeight: nextHeight },
+          },
+        });
+      },
+      () => {
+        setResizingId(null);
+        setResizeNote('');
+      },
+    );
+  };
+
   return (
     <section
-      className="start-special-grid"
+      className={`start-special-grid ${mouseEdit ? 'is-medit' : ''}`}
       data-cols={prefs.ntWidgetColumns}
       data-gap={prefs.ntWidgetGap}
       aria-label="Workspace widgets"
     >
-      {activeWidgets.map((id, index) => renderWidget(id, index))}
+      {activeWidgets.map((id, index) => {
+        const size = prefs.ntWidgetSizes[id];
+        const colSpan = size?.colSpan ?? 1;
+        const slotStyle = {
+          gridColumn: colSpan > 1 ? `span ${colSpan}` : undefined,
+          minHeight: size?.minHeight ? `${size.minHeight}px` : undefined,
+        };
+        const slotClasses = [
+          'special-widget-slot',
+          mouseEdit ? 'nt-medit-widget' : '',
+          dragId === id ? 'is-dragging' : '',
+          dragOverId === id && dragId !== id ? 'is-drag-over' : '',
+          resizingId === id ? 'is-resizing' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return (
+          <div
+            key={id}
+            className={slotClasses}
+            style={slotStyle}
+            draggable={mouseEdit && !resizingId}
+            onDragStart={
+              mouseEdit
+                ? ev => {
+                    setDragId(id);
+                    ev.dataTransfer.effectAllowed = 'move';
+                    ev.dataTransfer.setData('text/plain', id);
+                  }
+                : undefined
+            }
+            onDragOver={
+              mouseEdit
+                ? ev => {
+                    ev.preventDefault();
+                    ev.dataTransfer.dropEffect = 'move';
+                    if (dragOverId !== id) setDragOverId(id);
+                  }
+                : undefined
+            }
+            onDragLeave={
+              mouseEdit
+                ? () => {
+                    if (dragOverId === id) setDragOverId(null);
+                  }
+                : undefined
+            }
+            onDrop={
+              mouseEdit
+                ? ev => {
+                    ev.preventDefault();
+                    const src = (dragId || ev.dataTransfer.getData('text/plain')) as NewTabWidgetId;
+                    setDragId(null);
+                    setDragOverId(null);
+                    if (src) reorderByDrop(src, id);
+                  }
+                : undefined
+            }
+            onDragEnd={() => {
+              setDragId(null);
+              setDragOverId(null);
+            }}
+          >
+            {mouseEdit && (
+              <div className="nt-medit-chrome">
+                <span className="nt-medit-badge">{NEW_TAB_WIDGET_META[id].label}</span>
+                <button
+                  type="button"
+                  className="nt-medit-cut"
+                  aria-label={`Cut ${NEW_TAB_WIDGET_META[id].label}`}
+                  title={`Cut ${NEW_TAB_WIDGET_META[id].label}`}
+                  onClick={() => {
+                    onBeforeMutate?.();
+                    updatePrefs(widgetTogglePatch(id, false));
+                    notify(`Cut "${NEW_TAB_WIDGET_META[id].label}" — click Undo or Restore to bring it back`);
+                  }}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              </div>
+            )}
+            {renderWidget(id, index)}
+            {mouseEdit && (
+              <button
+                type="button"
+                className="nt-medit-handle axis-both"
+                aria-label={`Resize ${NEW_TAB_WIDGET_META[id].label}`}
+                title="Drag to resize width & height"
+                onPointerDown={ev => handleWidgetResize(ev, id)}
+              />
+            )}
+            {resizingId === id && resizeNote && (
+              <span className="nt-medit-readout">{resizeNote}</span>
+            )}
+          </div>
+        );
+      })}
     </section>
   );
 }

@@ -98,6 +98,16 @@ export const DEFAULT_CHECKLIST: NewTabChecklistItem[] = [
   { id: 'chk-2', text: 'Organize workspace tabs', done: true },
 ];
 
+export interface NewTabWidgetSize {
+  colSpan?: number;
+  minHeight?: number;
+}
+
+export interface NewTabSectionSize {
+  maxWidthPx?: number;
+  minHeight?: number;
+}
+
 export interface NewTabPrefs {
   ntLayout: NewTabLayout;
   ntAlign: NewTabAlign;
@@ -125,11 +135,14 @@ export interface NewTabPrefs {
   ntShowSearch: boolean;
   ntSearchStyle: NewTabSearchStyle;
   ntSearchWidth: NewTabSearchWidth;
+  ntSearchCustomWidth: number | null;
   ntSearchPlaceholder: string;
   ntShowShortcuts: boolean;
   ntShortcutSize: NewTabShortcutSize;
   ntShortcutLayout: NewTabShortcutLayout;
   ntShowShortcutLabels: boolean;
+  ntHeroScale: number;
+  ntShortcutsScale: number;
   ntClockStyle: NewTabClockStyle;
   ntShowSnippets: boolean;
   ntShowChecklist: boolean;
@@ -142,8 +155,10 @@ export interface NewTabPrefs {
   ntWidgetOrder: NewTabWidgetId[];
   ntWidgetColumns: NewTabWidgetColumns;
   ntWidgetGap: NewTabWidgetGap;
+  ntWidgetSizes: Record<string, NewTabWidgetSize>;
   ntSectionOrder: NewTabSectionId[];
   ntHiddenSections: NewTabSectionId[];
+  ntSectionSizes: Record<string, NewTabSectionSize>;
   ntShowFooter: boolean;
 }
 
@@ -223,6 +238,29 @@ function mergeOrderedIds<T extends string>(raw: unknown, allowed: readonly T[]):
   return result;
 }
 
+export function widgetTogglePatch(id: NewTabWidgetId, enabled: boolean): Partial<BrowserPrefs> {
+  switch (id) {
+    case 'clock':
+      return { showStartClock: enabled };
+    case 'focus':
+      return { showStartFocus: enabled };
+    case 'scratchpad':
+      return { showStartScratchpad: enabled };
+    case 'snippets':
+      return { ntShowSnippets: enabled };
+    case 'checklist':
+      return { ntShowChecklist: enabled };
+    case 'worldclock':
+      return { ntShowWorldClock: enabled };
+    case 'stats':
+      return { ntShowStats: enabled };
+    case 'reading':
+      return { ntShowReading: enabled };
+    case 'quote':
+      return { ntShowQuote: enabled };
+  }
+}
+
 export const DEFAULT_NEW_TAB_PREFS: NewTabPrefs = {
   ntLayout: 'balanced',
   ntAlign: 'center',
@@ -250,11 +288,14 @@ export const DEFAULT_NEW_TAB_PREFS: NewTabPrefs = {
   ntShowSearch: true,
   ntSearchStyle: 'rounded',
   ntSearchWidth: 'normal',
+  ntSearchCustomWidth: null,
   ntSearchPlaceholder: 'Search the web or enter a URL',
   ntShowShortcuts: true,
   ntShortcutSize: 'md',
   ntShortcutLayout: 'grid',
   ntShowShortcutLabels: true,
+  ntHeroScale: 100,
+  ntShortcutsScale: 100,
   ntClockStyle: 'classic',
   ntShowSnippets: false,
   ntShowChecklist: false,
@@ -267,8 +308,10 @@ export const DEFAULT_NEW_TAB_PREFS: NewTabPrefs = {
   ntWidgetOrder: ALL_NEW_TAB_WIDGETS,
   ntWidgetColumns: 'auto',
   ntWidgetGap: 'normal',
+  ntWidgetSizes: {},
   ntSectionOrder: ALL_NEW_TAB_SECTIONS,
   ntHiddenSections: [],
+  ntSectionSizes: {},
   ntShowFooter: true,
 };
 
@@ -331,6 +374,44 @@ export const DEFAULT_BROWSER_PREFS: BrowserPrefs = {
 
 const listeners = new Set<(next: BrowserPrefs) => void>();
 
+function sanitizeWidgetSizes(raw: unknown): Record<string, NewTabWidgetSize> {
+  if (!raw || typeof raw !== 'object') return {};
+  const allowed = new Set<string>(ALL_NEW_TAB_WIDGETS);
+  const out: Record<string, NewTabWidgetSize> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!allowed.has(key) || !val || typeof val !== 'object') continue;
+    const entry = val as { colSpan?: unknown; minHeight?: unknown };
+    const clean: NewTabWidgetSize = {};
+    if (typeof entry.colSpan === 'number' && Number.isFinite(entry.colSpan)) {
+      clean.colSpan = Math.max(1, Math.min(3, Math.round(entry.colSpan)));
+    }
+    if (typeof entry.minHeight === 'number' && Number.isFinite(entry.minHeight)) {
+      clean.minHeight = Math.max(110, Math.min(560, Math.round(entry.minHeight)));
+    }
+    if (clean.colSpan !== undefined || clean.minHeight !== undefined) out[key] = clean;
+  }
+  return out;
+}
+
+function sanitizeSectionSizes(raw: unknown): Record<string, NewTabSectionSize> {
+  if (!raw || typeof raw !== 'object') return {};
+  const allowed = new Set<string>(ALL_NEW_TAB_SECTIONS);
+  const out: Record<string, NewTabSectionSize> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!allowed.has(key) || !val || typeof val !== 'object') continue;
+    const entry = val as { maxWidthPx?: unknown; minHeight?: unknown };
+    const clean: NewTabSectionSize = {};
+    if (typeof entry.maxWidthPx === 'number' && Number.isFinite(entry.maxWidthPx)) {
+      clean.maxWidthPx = Math.max(320, Math.min(1280, Math.round(entry.maxWidthPx)));
+    }
+    if (typeof entry.minHeight === 'number' && Number.isFinite(entry.minHeight)) {
+      clean.minHeight = Math.max(48, Math.min(560, Math.round(entry.minHeight)));
+    }
+    if (clean.maxWidthPx !== undefined || clean.minHeight !== undefined) out[key] = clean;
+  }
+  return out;
+}
+
 export function loadBrowserPrefs(): BrowserPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
@@ -370,14 +451,22 @@ export function loadBrowserPrefs(): BrowserPrefs {
       ntBgBrightness: clampNumber(parsed.ntBgBrightness, 40, 140, 100),
       ntBgSaturation: clampNumber(parsed.ntBgSaturation, 0, 180, 100),
       ntBgVignette: clampNumber(parsed.ntBgVignette, 0, 80, 0),
+      ntSearchCustomWidth:
+        typeof parsed.ntSearchCustomWidth === 'number' && Number.isFinite(parsed.ntSearchCustomWidth)
+          ? Math.max(260, Math.min(960, Math.round(parsed.ntSearchCustomWidth)))
+          : null,
+      ntHeroScale: clampNumber(parsed.ntHeroScale, 75, 145, 100),
+      ntShortcutsScale: clampNumber(parsed.ntShortcutsScale, 75, 140, 100),
       ntWallpaperBlur: clampNumber(parsed.ntWallpaperBlur, 0, 28, 0),
       ntWallpaperDim: clampNumber(parsed.ntWallpaperDim, 0, 85, 45),
       ntWallpaperDataUrl: typeof parsed.ntWallpaperDataUrl === 'string' && parsed.ntWallpaperDataUrl.startsWith('data:image/') ? parsed.ntWallpaperDataUrl : null,
       ntChecklist: checklist,
       ntWorldClocks: worldClocks.length ? worldClocks : DEFAULT_WORLD_CLOCKS,
       ntWidgetOrder: mergeOrderedIds(parsed.ntWidgetOrder, ALL_NEW_TAB_WIDGETS),
+      ntWidgetSizes: sanitizeWidgetSizes(parsed.ntWidgetSizes),
       ntSectionOrder: mergeOrderedIds(parsed.ntSectionOrder, ALL_NEW_TAB_SECTIONS),
       ntHiddenSections: hiddenSections,
+      ntSectionSizes: sanitizeSectionSizes(parsed.ntSectionSizes),
     };
   } catch {
     return DEFAULT_BROWSER_PREFS;
