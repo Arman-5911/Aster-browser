@@ -2,6 +2,7 @@ import {useLayoutEffect} from 'react';
 import type {Snapshot} from '../../../shared/types';
 import {resolveStudio} from '../../../shared/studio';
 import {chromeGeometry} from '../../../shared/layout';
+import {resolveWallpaperSrc} from '../../webBridge';
 export function StudioTokens({state}:{state?:Snapshot}){
   useLayoutEffect(()=>{
     if(!state)return;const s=resolveStudio(state.settings,state.activeWorkspaceId,state.tabs.find(t=>t.id===state.activeId)?.url),root=document.documentElement;
@@ -15,7 +16,7 @@ export function StudioTokens({state}:{state?:Snapshot}){
       '--studio-shadow':({none:'none',minimal:'0 2px 6px #0000000a',soft:'0 8px 24px #00000016',deep:'0 16px 40px #00000030'})[s.shadow],
       '--search-tint':s.searchTint,'--search-opacity':s.searchOpacity+'%','--search-border':s.searchBorder+'px','--search-shadow':({none:'none',soft:'0 3px 12px #0000000c',lifted:'0 8px 22px #00000020'})[s.searchShadow],
       '--address-width':s.addressWidth+'px','--address-radius':s.addressRadius+'px','--address-font':s.addressFont+'px','--studio-tab-radius':s.tabRadius+'px','--studio-tab-gap':s.tabGap+'px',
-      '--studio-wallpaper':s.background==='solid'?s.backgroundColor:s.background==='gradient'?`linear-gradient(135deg,${s.backgroundColor},${s.gradientColor})`:state.settings.wallpaper?`url("aster://app/wallpaper.jpg?v=${state.settings.wallpaper}")`:`linear-gradient(135deg,${s.backgroundColor},${s.gradientColor})`,
+      '--studio-wallpaper':s.background==='solid'?s.backgroundColor:s.background==='gradient'?`linear-gradient(135deg,${s.backgroundColor},${s.gradientColor})`:state.settings.wallpaper?`url("${resolveWallpaperSrc(state.settings.wallpaper,'legacy')??`aster://app/wallpaper.jpg?v=${state.settings.wallpaper}`}")`:`linear-gradient(135deg,${s.backgroundColor},${s.gradientColor})`,
       '--studio-image-size':({cover:'cover',contain:'contain',stretch:'100% 100%',center:'auto',tile:'auto'})[s.imageFit],'--studio-image-repeat':s.imageFit==='tile'?'repeat':'no-repeat','--studio-image-position':`${s.imageX}% ${s.imageY}%`,'--studio-image-scale':String(s.imageScale/100),
       '--studio-image-filter':`blur(${Math.min(state.settings.wallpaperBlur,cap)}px) brightness(${s.brightness}%) saturate(${s.saturation}%) contrast(${s.contrast}%)`,
       '--studio-gap':({compact:'5px',balanced:'10px',comfortable:'15px'})[s.spacing]

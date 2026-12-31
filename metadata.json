@@ -1,0 +1,8 @@
+{
+  "name": "Aster",
+  "description": "A calm, local-first browser with workspaces, split view, Theme Studio, privacy controls, notes, and a password vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

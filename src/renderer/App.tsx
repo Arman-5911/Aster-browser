@@ -22,6 +22,7 @@ import { Icon, IconButton, SiteMark, type IconName } from './components/Controls
 import { send, useBrowser } from './store';
 import type { Panel, Snapshot, Tab } from '../shared/types';
 import type { Settings } from '../shared/schema';
+import { resolveWallpaperSrc } from './webBridge';
 import {TabStrip,WorkspaceSidebar} from './features/organization/TabNavigation';
 import {OrganizationPage,SessionsPage} from './features/organization/OrganizationPage';
 import {SplitView,PanePlaceholder} from './features/splitView/SplitView';
@@ -29,16 +30,153 @@ import {PrivacyPage,PermissionDialog} from './features/privacy/PrivacyPage';
 
 const domain=(url:string)=>{try{return new URL(url).hostname.replace(/^www\./,'');}catch{return url;}};
 const bytes=(n:number)=>n>1048576?`${(n/1048576).toFixed(1)} MB`:`${Math.round(n/1024)} KB`;
+
+const SIDEBAR_GROUPS: { id: string; label: string; items: { value: Panel; icon: IconName; label: string; desktopOnly?: boolean }[] }[] = [
+  {
+    id: 'browse',
+    label: 'Browse',
+    items: [
+      { value: 'bookmarks', icon: 'star', label: 'Bookmarks' },
+      { value: 'history', icon: 'history', label: 'History' },
+      { value: 'downloads', icon: 'download', label: 'Downloads' },
+      { value: 'reading', icon: 'star', label: 'Reading list' },
+    ],
+  },
+  {
+    id: 'organize',
+    label: 'Organize',
+    items: [
+      { value: 'organize', icon: 'folder', label: 'Workspaces & groups' },
+      { value: 'sessions', icon: 'copy', label: 'Sessions' },
+      { value: 'notes', icon: 'copy', label: 'Notes' },
+      { value: 'dashboard', icon: 'folder', label: 'Widgets' },
+    ],
+  },
+  {
+    id: 'learning',
+    label: 'Study & AI',
+    items: [
+      { value: 'ai', icon: 'globe', label: 'AI assistant' },
+      { value: 'research', icon: 'folder', label: 'Research' },
+      { value: 'study', icon: 'copy', label: 'Study' },
+    ],
+  },
+  {
+    id: 'system',
+    label: 'System',
+    items: [
+      { value: 'studio', icon: 'settings', label: 'Theme Studio' },
+      { value: 'privacy', icon: 'shield', label: 'Privacy & permissions' },
+      { value: 'vault', icon: 'shield', label: 'Password vault' },
+      { value: 'performance', icon: 'settings', label: 'Performance' },
+      { value: 'extensions', icon: 'folder', label: 'Extensions', desktopOnly: true },
+      { value: 'settings', icon: 'settings', label: 'Settings' },
+    ],
+  },
+];
+
+const SIDEBAR_COLLAPSE_KEY = 'aster-sidebar-collapsed-groups';
+function loadCollapsedGroups(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_COLLAPSE_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
 export function App() {
   const {state,error,setState,setError}=useBrowser();
   const [address,setAddress]=useState(''); const addressRef=useRef<HTMLInputElement>(null);
+  const mainRef=useRef<HTMLElement>(null);
   const [find,setFind]=useState<string|null>(null); const [context,setContext]=useState<string|null>(null);
+  const [findIndex,setFindIndex]=useState(0);
+  const [findCount,setFindCount]=useState(0);
+  const findRangesRef=useRef<Range[]>([]);
+  const [collapsedGroups,setCollapsedGroups]=useState<Record<string,boolean>>(loadCollapsedGroups);
   const [confirm,setConfirm]=useState<'clear-history'|'clear-cookies'|null>(null);
   const [notice,setNotice]=useState('');
   const tab=state?.tabs.find(t=>t.id===state.activeId);
-  useEffect(()=>{if(!window.aster){setError('Run Aster with npm start to use the desktop browser.');return;}const off=window.aster.subscribe(setState);void window.aster.snapshot().then(setState).catch(()=>setError('Could not connect to the browser.'));const shortcut=window.aster.onShortcut(action=>{if(action==='address'){void window.aster.snapshot().then(snapshot=>{setState(snapshot);requestAnimationFrame(()=>{addressRef.current?.focus();addressRef.current?.select();});});}if(action==='find')setFind('');});return()=>{off();shortcut();};},[setState,setError]);
+  useEffect(()=>{if(!window.aster){setError('Run Aster with npm start to use the desktop browser.');return;}const off=window.aster.subscribe(setState);void window.aster.snapshot().then(setState).catch(()=>setError('Could not connect to the browser.'));const shortcut=window.aster.onShortcut(action=>{if(action==='address'){void window.aster.snapshot().then(snapshot=>{setState(snapshot);requestAnimationFrame(()=>{addressRef.current?.focus();addressRef.current?.select();});});}if(action==='find')setFind(prev=>prev??'');});return()=>{off();shortcut();};},[setState,setError]);
   useEffect(()=>setAddress(tab?.url==='aster://newtab'?'':tab?.url??''),[tab?.url,tab?.id]);
-  useEffect(()=>{if(!state)return;const theme=state.workspaces.find(w=>w.id===state.activeWorkspaceId)?.theme;document.documentElement.dataset.theme=theme&&theme!=='inherit'?theme:state.settings.theme;document.documentElement.dataset.accent=state.settings.accent;document.documentElement.dataset.density=state.settings.density;const root=document.documentElement;const prefs=state.settings;root.dataset.tabStyle=prefs.tabStyle;root.dataset.tabClose=prefs.tabClose;root.dataset.motion=prefs.motion;root.style.setProperty('--tab-width',prefs.tabWidth+'px');root.style.setProperty('--tab-font',prefs.tabFontSize+'px');root.style.setProperty('--tab-tint',prefs.tabColor??'var(--accent)');root.style.setProperty('--wallpaper',prefs.wallpaper?'url("aster://app/wallpaper.jpg?v='+prefs.wallpaper+'")':'none');root.style.setProperty('--wallpaper-blur',prefs.wallpaperBlur+'px');root.style.setProperty('--wallpaper-shade',prefs.wallpaperShade+'%');},[state?.settings,state?.workspaces,state?.activeWorkspaceId]);
+  useEffect(()=>{if(!state)return;const theme=state.workspaces.find(w=>w.id===state.activeWorkspaceId)?.theme;document.documentElement.dataset.theme=theme&&theme!=='inherit'?theme:state.settings.theme;document.documentElement.dataset.accent=state.settings.accent;document.documentElement.dataset.density=state.settings.density;const root=document.documentElement;const prefs=state.settings;root.dataset.tabStyle=prefs.tabStyle;root.dataset.tabClose=prefs.tabClose;root.dataset.motion=prefs.motion;root.style.setProperty('--tab-width',prefs.tabWidth+'px');root.style.setProperty('--tab-font',prefs.tabFontSize+'px');root.style.setProperty('--tab-tint',prefs.tabColor??'var(--accent)');const wpUrl=resolveWallpaperSrc(prefs.wallpaper,'legacy')??(prefs.wallpaper?'aster://app/wallpaper.jpg?v='+prefs.wallpaper:null);root.style.setProperty('--wallpaper',wpUrl?`url("${wpUrl}")`:'none');root.style.setProperty('--wallpaper-blur',prefs.wallpaperBlur+'px');root.style.setProperty('--wallpaper-shade',prefs.wallpaperShade+'%');},[state?.settings,state?.workspaces,state?.activeWorkspaceId]);
+  useEffect(()=>{
+    if(!state||state.panel==='none')return;
+    const owner=SIDEBAR_GROUPS.find(g=>g.items.some(i=>i.value===state.panel));
+    if(owner&&collapsedGroups[owner.id]){
+      const next={...collapsedGroups,[owner.id]:false};
+      setCollapsedGroups(next);
+      try{localStorage.setItem(SIDEBAR_COLLAPSE_KEY,JSON.stringify(next));}catch{}
+    }
+  },[state?.panel]);
+  useEffect(()=>{
+    const cssApi=globalThis.CSS as unknown as {highlights?:Map<string,unknown>};
+    const HighlightCtor=(globalThis as unknown as {Highlight?:new (...ranges:Range[])=>unknown}).Highlight;
+    const clearHighlights=()=>{cssApi?.highlights?.delete('aster-find');cssApi?.highlights?.delete('aster-find-current');};
+    const query=(find??'').trim();
+    if(find===null||!query||!mainRef.current){
+      findRangesRef.current=[];
+      setFindCount(0);
+      setFindIndex(0);
+      clearHighlights();
+      return;
+    }
+    const lower=query.toLowerCase();
+    const ranges:Range[]=[];
+    const walker=document.createTreeWalker(mainRef.current,NodeFilter.SHOW_TEXT);
+    let node:Node|null;
+    while((node=walker.nextNode())&&ranges.length<500){
+      const parent=node.parentElement;
+      if(!parent)continue;
+      if(parent.closest('.find-bar,script,style,noscript'))continue;
+      const text=node.textContent??'';
+      const hay=text.toLowerCase();
+      let from=0;
+      let hit:number;
+      while((hit=hay.indexOf(lower,from))!==-1&&ranges.length<500){
+        const range=document.createRange();
+        range.setStart(node,hit);
+        range.setEnd(node,hit+query.length);
+        ranges.push(range);
+        from=hit+Math.max(1,query.length);
+      }
+    }
+    findRangesRef.current=ranges;
+    setFindCount(ranges.length);
+    const activeIdx=ranges.length?0:0;
+    setFindIndex(activeIdx);
+    if(cssApi?.highlights&&HighlightCtor){
+      clearHighlights();
+      if(ranges.length){
+        cssApi.highlights.set('aster-find',new HighlightCtor(...ranges));
+        cssApi.highlights.set('aster-find-current',new HighlightCtor(ranges[activeIdx]));
+      }
+    }
+    if(ranges[activeIdx]){
+      const target=ranges[activeIdx].startContainer.parentElement;
+      target?.scrollIntoView({block:'center',behavior:'smooth'});
+    }
+    return clearHighlights;
+  },[find,state?.panel,tab?.id]);
+  const stepFind=(forward:boolean)=>{
+    const ranges=findRangesRef.current;
+    if(!ranges.length)return;
+    const next=(findIndex+(forward?1:-1)+ranges.length)%ranges.length;
+    setFindIndex(next);
+    const cssApi=globalThis.CSS as unknown as {highlights?:Map<string,unknown>};
+    const HighlightCtor=(globalThis as unknown as {Highlight?:new (...ranges:Range[])=>unknown}).Highlight;
+    if(cssApi?.highlights&&HighlightCtor){
+      cssApi.highlights.set('aster-find-current',new HighlightCtor(ranges[next]));
+    }
+    ranges[next]?.startContainer.parentElement?.scrollIntoView({block:'center',behavior:'smooth'});
+  };
+  const toggleGroup=(groupId:string)=>{
+    setCollapsedGroups(prev=>{
+      const next={...prev,[groupId]:!prev[groupId]};
+      try{localStorage.setItem(SIDEBAR_COLLAPSE_KEY,JSON.stringify(next));}catch{}
+      return next;
+    });
+  };
   useEffect(()=>{if(!notice)return;const timer=setTimeout(()=>setNotice(''),3000);return()=>clearTimeout(timer);},[notice]);
   useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){setContext(null);setFind(null);setConfirm(null);void send({type:'find',text:'',forward:true});void send({type:'panel',value:'none'});}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[]);
   if(!state||!tab)return <div className="boot"><span className="brand-symbol">a</span><p>{error||'Opening your space…'}</p></div>;
@@ -61,34 +199,71 @@ export function App() {
       </div>
       <BrowserToolbar state={state} tab={tab} openPanel={openPanel} address={<form className="omnibox" onSubmit={submit}><button type="button" className={`security-button ${tab.url.startsWith('http:')?'insecure':''}`} onClick={()=>openPanel('security')} title={isNew?'Local browser page':tab.url.startsWith('https:')?'HTTPS connection':'Not secure — HTTP'} aria-label="Page security"><Icon name={isNew?'search':tab.url.startsWith('https:')?'shield':'globe'} size={15}/>{tab.url.startsWith('http:')&&<span>Not secure</span>}</button><SearchInput state={state} inputRef={addressRef} aria-label="Address and search" value={address} placeholder="Search or enter address" onChange={e=>setAddress(e.target.value)} onFocus={e=>e.currentTarget.select()} spellCheck={false}/><span className="keyboard-hint">Ctrl L</span><IconButton type="button" icon="star" label="Bookmark this page (Ctrl+D)" disabled={isNew||workspace.temporary} onClick={()=>{void send({type:'bookmark'}).then(ok=>ok&&setNotice('Page saved to bookmarks'));}}/></form>}/>
     </header>
-    <div className={`browser-body ${sidebar?'with-sidebar':''}`}>{sidebar&&<WorkspaceSidebar state={state} context={tabContext}/>}<main className={`content ${split&&!internal?'split-content':''}`}>
+    <div className={`browser-body ${sidebar?'with-sidebar':''}`}>{sidebar&&<WorkspaceSidebar state={state} context={tabContext}/>}<main ref={mainRef} className={`content ${split&&!internal?'split-content':''}`}>
       {!internal&&!split&&isNew&&workspace.temporary&&<div className="private-start-notice"><Icon name="shield" size={15}/> History and session saving are off. This does not make you anonymous online.</div>}
       {state.panel==='none'&&state.developer.responsive&&<ResponsiveBar state={state}/>}
-      {state.panel==='none'&&!split&&isNew&&<StartPage state={state} navigate={navigate} openPanel={openPanel}/>}
-      {state.panel==='none'&&!split&&(tab.error||tab.floating)&&<PanePlaceholder tab={tab}/>}
+      {state.panel==='none'&&!split&&isNew&&<StartPage state={state} navigate={navigate} openPanel={openPanel} notify={setNotice}/>}
+      {state.panel==='none'&&!split&&!isNew&&<PanePlaceholder tab={tab}/>}
       {state.panel==='none'&&split&&<SplitView state={state}/>}
-      {internal&&<div className="internal"><aside className="internal-sidebar"><p className="eyebrow">YOUR BROWSER</p>{([{value:'performance',icon:'settings',label:'Performance'},{value:'extensions',icon:'folder',label:'Extensions'},{value:'ai',icon:'globe',label:'AI assistant'},{value:'research',icon:'folder',label:'Research'},{value:'study',icon:'copy',label:'Study'},{value:'dashboard',icon:'folder',label:'Widgets'},{value:'studio',icon:'settings',label:'Theme Studio'},{value:'vault',icon:'shield',label:'Password vault'},{value:'notes',icon:'copy',label:'Notes'},{value:'reading',icon:'star',label:'Reading list'},{value:'privacy',icon:'shield',label:'Privacy & permissions'},{value:'organize',icon:'folder',label:'Workspaces & groups'},{value:'sessions',icon:'copy',label:'Sessions'},{value:'bookmarks',icon:'star',label:'Bookmarks'},{value:'history',icon:'history',label:'History'},{value:'downloads',icon:'download',label:'Downloads'},{value:'settings',icon:'settings',label:'Settings'}] as const).map(item=><button key={item.value} className={state.panel===item.value?'selected':''} onClick={()=>{setContext(null);void send({type:'panel',value:item.value});}}><Icon name={item.icon}/>{item.label}<Icon name="forward" size={14}/></button>)}<div className="sidebar-bottom"><Icon name="shield" size={16}/><p>{workspace.name}<br/>{workspace.temporary?'Temporary, in memory.':'Stored on this device.'}</p></div></aside>
+      {internal&&<div className="internal"><aside className="internal-sidebar" aria-label="Browser panels"><p className="eyebrow">YOUR BROWSER</p>{SIDEBAR_GROUPS.map(group=>{const collapsed=!!collapsedGroups[group.id];return <div className="sidebar-group" key={group.id}><button type="button" className="sidebar-group-toggle" aria-expanded={!collapsed} onClick={()=>toggleGroup(group.id)}><span>{group.label}</span><span className={`sidebar-chevron ${collapsed?'collapsed':''}`} aria-hidden="true">▾</span></button>{!collapsed&&group.items.map(item=><button key={item.value} className={state.panel===item.value?'selected':''} onClick={()=>{setContext(null);void send({type:'panel',value:item.value});}}><Icon name={item.icon}/><span>{item.label}</span>{item.desktopOnly&&<span className="sidebar-desktop-badge">Desktop</span>}<Icon name="forward" size={14}/></button>)}</div>;})}<div className="sidebar-bottom"><Icon name="shield" size={16}/><p>{workspace.name}<br/>{workspace.temporary?'Temporary, in memory.':'Stored on this device.'}</p></div></aside>
         <section className="panel-content"><div className="panel-top"><span className="eyebrow">ASTER / {state.panel==='menu'?'BROWSER':state.panel.toUpperCase()}</span><button className="text-button" onClick={()=>void send(settingsPanel(tab.url)?{type:'close-tab',id:tab.id}:{type:'panel',value:'none'})}>{settingsPanel(tab.url)?(state.panel==='extensions'?'Close extensions tab':'Close settings tab'):'Back to tab'} <Icon name="close" size={14}/></button></div>
-          {state.panel==='performance'?<PerformancePage state={state}/>:state.panel==='extensions'?<ExtensionsPage key={state.activeWorkspaceId} state={state}/>: (['ai','research','study'].includes(state.panel))?<LearningPage key={state.activeWorkspaceId} state={state}/>:state.panel==='dashboard'?<><h1>Your dashboard</h1><WidgetBoard state={state} editable/><WidgetBoard state={state} zone="floating" editable/></>:state.panel==='studio'?<StudioPage key={state.activeWorkspaceId} state={state}/>:state.panel==='vault'?<VaultPage state={state}/>:state.panel==='developer'?<DeveloperPage key={state.activeId} state={state}/>:state.panel==='reader'?<ReaderPage state={state}/>:state.panel==='palette'?<CommandPalette state={state}/>:state.panel==='notes'||state.panel==='reading'?<ProductivityPage key={state.activeWorkspaceId+state.panel} state={state}/>:state.panel==='privacy'?<PrivacyPage state={state}/>:state.panel==='organize'?<OrganizationPage state={state}/>:state.panel==='sessions'?<SessionsPage state={state}/>:state.panel==='settings'?<SettingsPage settings={state.settings} notify={setNotice} clear={setConfirm}/>:state.panel==='menu'?<MenuPage tab={context?state.tabs.find(t=>t.id===context)??tab:tab} isContext={!!context} openPanel={openPanel} find={()=>{setFind('');void send({type:'panel',value:'none'});}}/>:state.panel==='security'?<SecurityPage tab={tab}/>:<LibraryPage panel={state.panel} state={state} navigate={navigate} clear={()=>setConfirm('clear-history')}/>}
+          {state.panel==='performance'?<PerformancePage state={state}/>:state.panel==='extensions'?<ExtensionsPage key={state.activeWorkspaceId} state={state}/>: (['ai','research','study'].includes(state.panel))?<LearningPage key={state.activeWorkspaceId} state={state}/>:state.panel==='dashboard'?<><h1>Your dashboard</h1><WidgetBoard state={state} editable/><WidgetBoard state={state} zone="floating" editable/></>:state.panel==='studio'?<StudioPage key={state.activeWorkspaceId} state={state}/>:state.panel==='vault'?<VaultPage state={state}/>:state.panel==='developer'?<DeveloperPage key={state.activeId} state={state}/>:state.panel==='reader'?<ReaderPage state={state}/>:state.panel==='palette'?<CommandPalette state={state}/>:state.panel==='notes'||state.panel==='reading'?<ProductivityPage key={state.activeWorkspaceId+state.panel} state={state}/>:state.panel==='privacy'?<PrivacyPage state={state}/>:state.panel==='organize'?<OrganizationPage state={state}/>:state.panel==='sessions'?<SessionsPage state={state}/>:state.panel==='settings'?<SettingsPage settings={state.settings} notify={setNotice} clear={setConfirm}/>:state.panel==='menu'?<MenuPage tab={context?state.tabs.find(t=>t.id===context)??tab:tab} isContext={!!context} openPanel={openPanel} find={()=>{setFind('');void send({type:'panel',value:'none'});}}/>:state.panel==='security'?<SecurityPage tab={tab} privacy={state.privacy} openPrivacy={()=>openPanel('privacy')}/>:<LibraryPage panel={state.panel} state={state} navigate={navigate} clear={()=>setConfirm('clear-history')}/>}
         </section></div>}
     </main></div>
     {state.permissionPrompts.length>0&&<PermissionDialog key={state.permissionPrompts[0].id} state={state}/>}
     {state.recoveryPending&&<div className="modal-backdrop recovery-backdrop"><div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="recovery-title"><Icon name="history" size={25}/><h2 id="recovery-title">Pick up your last session?</h2><p>Aster did not close normally. Your saved workspaces, tabs and split layouts can be restored. Pages load only after you choose Restore.</p><div className="modal-actions"><button onClick={()=>void send({type:'recovery',restore:false})}>Start fresh</button><button autoFocus className="primary" onClick={()=>void send({type:'recovery',restore:true})}>Restore session</button></div></div></div>}
-    {find!==null&&<form className="find-bar" onSubmit={e=>{e.preventDefault();void send({type:'find',text:find,forward:true});}}><Icon name="search" size={15}/><input autoFocus aria-label="Find in page" placeholder="Find in page" value={find} onChange={e=>{setFind(e.target.value);void send({type:'find',text:e.target.value,forward:true});}}/><IconButton type="button" icon="back" label="Previous match" onClick={()=>void send({type:'find',text:find,forward:false})}/><IconButton type="submit" icon="forward" label="Next match"/><IconButton type="button" icon="close" label="Close find" onClick={()=>{setFind(null);void send({type:'find',text:'',forward:true});}}/></form>}
+    {find!==null&&<form className="find-bar" onSubmit={e=>{e.preventDefault();stepFind(true);void send({type:'find',text:find,forward:true});}}><Icon name="search" size={15}/><input autoFocus aria-label="Find in page" placeholder="Find in page" value={find} onChange={e=>{setFind(e.target.value);void send({type:'find',text:e.target.value,forward:true});}}/>{find.trim()&&<span className="find-count" aria-live="polite">{findCount?`${findIndex+1} / ${findCount}`:'0 / 0'}</span>}<IconButton type="button" icon="back" label="Previous match" disabled={!findCount} onClick={()=>{stepFind(false);void send({type:'find',text:find,forward:false});}}/><IconButton type="submit" icon="forward" label="Next match" disabled={!findCount}/><IconButton type="button" icon="close" label="Close find" onClick={()=>{setFind(null);void send({type:'find',text:'',forward:true});}}/></form>}
     {(notice||error)&&<div className={`toast ${error?'error':''}`} role="status"><Icon name={error?'globe':'check'} size={17}/>{error||notice}<button aria-label="Dismiss notification" onClick={()=>{setError('');setNotice('');}}><Icon name="close" size={14}/></button></div>}
     {confirm&&<div className="modal-backdrop"><div className="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"><Icon name="trash" size={24}/><h2 id="confirm-title">{confirm==='clear-history'?'Clear your browsing history?':'Clear cookies and site data?'}</h2><p>{confirm==='clear-history'?'Visits in the current workspace will be removed from this device. Your bookmarks will stay.':'This signs you out of websites in the current workspace and removes their local data. Your bookmarks and history will stay.'}</p><div className="modal-actions"><button autoFocus onClick={()=>setConfirm(null)}>Cancel</button><button className="primary" onClick={()=>{void send({type:confirm}).then(ok=>ok&&setNotice('Local data cleared'));setConfirm(null);}}>Clear data</button></div></div></div>}
   </div>;
 }
 
-function StartPage({state,navigate,openPanel}:{state:Snapshot;navigate:(s:string)=>void;openPanel:(p:Panel)=>void}) {
+function StartPage({state,navigate,openPanel,notify}:{state:Snapshot;navigate:(s:string)=>void;openPanel:(p:Panel)=>void;notify:(s:string)=>void}) {
   const [query,setQuery]=useState('');const [now,setNow]=useState(new Date());
+  const [editingLinks,setEditingLinks]=useState(false);
+  const [linkDraft,setLinkDraft]=useState<{index:number|null;name:string;url:string}|null>(null);
+  const [linkError,setLinkError]=useState('');
   useEffect(()=>{const id=setInterval(()=>setNow(new Date()),60000);return()=>clearInterval(id);},[]);
   const recent=[...new Map(state.history.map(h=>[h.url,h])).values()].slice(0,3);
   const studio=resolveStudio(state.settings,state.activeWorkspaceId,state.tabs.find(t=>t.id===state.activeId)?.url);
+  const saveLinks=(next:Settings['quickLinks'],msg:string)=>{
+    void send({type:'settings-patch',value:{quickLinks:next}}).then(ok=>{
+      if(ok){notify(msg);setLinkDraft(null);setLinkError('');}
+    });
+  };
+  const submitLink=(e:FormEvent)=>{
+    e.preventDefault();
+    if(!linkDraft)return;
+    const name=linkDraft.name.trim();
+    const raw=linkDraft.url.trim();
+    if(!name){setLinkError('Enter a shortcut name.');return;}
+    let normalized=raw;
+    if(!/^https?:\/\//i.test(normalized))normalized=`https://${normalized}`;
+    try{
+      const u=new URL(normalized);
+      if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw new Error();
+      normalized=u.href;
+    }catch{
+      setLinkError('Enter a valid web address.');
+      return;
+    }
+    const next=[...state.settings.quickLinks];
+    if(linkDraft.index===null){
+      if(next.length>=8){setLinkError('Maximum of 8 shortcuts reached.');return;}
+      next.push({name,url:normalized});
+    }else{
+      next[linkDraft.index]={name,url:normalized};
+    }
+    saveLinks(next,linkDraft.index===null?'Shortcut added':'Shortcut updated');
+  };
   if(studio.dashboard&&!studio.cleanStart)return <div className="start-page dashboard-start"><form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search"/><SearchInput state={state} aria-label="Search the web" placeholder="Search the web or enter a URL" value={query} onChange={e=>setQuery(e.target.value)}/><button type="submit">Go</button></form><WidgetBoard state={state}/><WidgetBoard state={state} zone="floating"/></div>;
   return <div className="start-page" data-background={state.settings.startBackground} data-wallpaper={!!state.settings.wallpaper}><div className="start-top"><span className="eyebrow"><span className="small-dot"/> A FRESH PERSPECTIVE</span><span>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</span></div>
     <div className="hero"><div className="hero-ornament" aria-hidden="true"><span>✳</span></div><p className="eyebrow">LESS NOISE. MORE POSSIBILITY.</p><h1>{state.settings.startTitle==='A little space to explore.'?studio.interfaceStyle==='modern'?<>Make space for <em>something great.</em></>:<>A little space to <em>explore.</em></>:state.settings.startTitle}</h1><p className="hero-subtitle">Make room for your next idea.</p><form className="start-search" onSubmit={e=>{e.preventDefault();if(query.trim())navigate(query);}}><Icon name="search" size={20}/><SearchInput state={state} aria-label="Search the web" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search the web or enter a URL"/><button aria-label="Search" type="submit"><Icon name="arrow" size={19}/></button></form><div className="search-caption">Search with {({duckduckgo:'DuckDuckGo',google:'Google',bing:'Bing'})[state.settings.searchEngine]}<span>·</span>Your search is sent when you press Enter</div>
-      <div className="quick-links">{state.settings.quickLinks.map(link=><button key={link.url+link.name} onClick={()=>navigate(link.url)}><span className="quick-icon">{link.name.slice(0,1)}</span><span>{link.name}</span></button>)}<button onClick={()=>openPanel('bookmarks')}><span className="quick-icon add"><Icon name="plus" size={22}/></span><span>Bookmarks</span></button></div>
+      <div className="quick-links-wrap">
+        <div className="quick-links">{state.settings.quickLinks.map((link,index)=><div className="quick-link-tile" key={link.url+link.name+index}><button className="quick-link-main" onClick={()=>editingLinks?setLinkDraft({index,name:link.name,url:link.url}):navigate(link.url)}><span className="quick-icon">{link.name.slice(0,1)}</span><span>{link.name}</span></button>{editingLinks&&<div className="quick-link-actions"><button type="button" aria-label={`Edit ${link.name}`} title="Edit" onClick={()=>setLinkDraft({index,name:link.name,url:link.url})}>✎</button><button type="button" aria-label={`Remove ${link.name}`} title="Remove" onClick={()=>saveLinks(state.settings.quickLinks.filter((_,i)=>i!==index),'Shortcut removed')}>×</button></div>}</div>)}{state.settings.quickLinks.length<8&&<button className="quick-link-main" onClick={()=>{setLinkError('');setLinkDraft({index:null,name:'',url:''});}}><span className="quick-icon add"><Icon name="plus" size={22}/></span><span>Add site</span></button>}</div>
+        <button type="button" className="quick-links-edit-toggle" onClick={()=>{setEditingLinks(v=>!v);setLinkDraft(null);setLinkError('');}}>{editingLinks?'Done editing':'Edit shortcuts'}</button>
+        {linkDraft&&<form className="quick-link-form" onSubmit={submitLink}><input autoFocus aria-label="Shortcut name" maxLength={30} placeholder="Name (e.g. MDN)" value={linkDraft.name} onChange={e=>setLinkDraft({...linkDraft,name:e.target.value})}/><input aria-label="Shortcut URL" maxLength={2048} placeholder="https://example.com" value={linkDraft.url} onChange={e=>setLinkDraft({...linkDraft,url:e.target.value})}/><button type="submit" className="primary">{linkDraft.index===null?'Add':'Save'}</button><button type="button" onClick={()=>{setLinkDraft(null);setLinkError('');}}>Cancel</button>{linkError&&<span className="quick-link-error" role="alert">{linkError}</span>}</form>}
+      </div>
     </div>
     <div className="start-collections">{state.settings.showBookmarks&&<section><div className="section-heading"><h2><Icon name="star" size={16}/> Your bookmarks</h2><button onClick={()=>openPanel('bookmarks')}>View all <Icon name="forward" size={14}/></button></div>{state.bookmarks.length?<div className="preview-list">{state.bookmarks.slice(0,3).map(b=><button key={b.id} onClick={()=>navigate(b.url)}><SiteMark url={b.url}/><span><strong>{b.title}</strong><small>{domain(b.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="star" size={21}/></span><h3>Keep the good finds.</h3><p>Save a page with <kbd>Ctrl D</kbd>.<br/>Your favorites will feel at home here.</p></div>}</section>}
       {state.settings.showRecent&&<section><div className="section-heading"><h2><Icon name="history" size={16}/> Pick up where you left off</h2><button onClick={()=>openPanel('history')}>History <Icon name="forward" size={14}/></button></div>{recent.length?<div className="preview-list">{recent.map(h=><button key={h.id} onClick={()=>navigate(h.url)}><SiteMark url={h.url}/><span><strong>{h.title}</strong><small>{domain(h.url)}</small></span><Icon name="arrow" size={15}/></button>)}</div>:<div className="empty-card"><span className="empty-icon"><Icon name="globe" size={21}/></span><h3>Your next chapter starts here.</h3><p>{state.settings.recordHistory?'The places you visit will appear here.':'History recording is turned off.'}<br/>A clean slate, with room to wander.</p></div>}</section>}</div>
@@ -127,4 +302,22 @@ function MenuPage({tab,isContext,openPanel,find}:{tab:Tab;isContext:boolean;open
   return <><h1>{isContext?'A place for every tab.':'A little more control.'}</h1><p className="page-subtitle">{isContext?tab.title:'The essentials, close at hand.'}</p><div className="organization-shortcuts"><button onClick={()=>openPanel('dashboard')}>Widgets</button><button onClick={()=>openPanel('studio')}>Customize Browser</button><button onClick={()=>openPanel('vault')}>Password vault</button><button onClick={()=>openPanel('developer')}>Developer tools</button><button onClick={()=>openPanel('palette')}>Command palette (Ctrl+K)</button><button onClick={()=>openPanel('reader')}>Reading mode (F9)</button><button onClick={()=>openPanel('notes')}>Notes</button><button onClick={()=>openPanel('reading')}>Reading list</button><button onClick={()=>openPanel('privacy')}>Privacy & permissions</button><button onClick={()=>void send({type:'private-window'})}>New private window</button><button onClick={()=>void send({type:'temporary-create'})}>Temporary container</button><button onClick={()=>openPanel('organize')}>Workspaces & groups</button><button onClick={()=>openPanel('sessions')}>Save or restore session</button><button disabled={tab.url==='aster://newtab'} onClick={()=>void send({type:tab.floating?'dock-tab':'float-tab',id:tab.id})}>{tab.floating?'Dock tab':'Float tab'}</button><button onClick={()=>void send({type:'split-set',mode:'columns'})}>Split view</button></div><div className="menu-grid"><section className="menu-card"><h2>Tabs & windows</h2><MenuAction icon="plus" label="New tab" shortcut="Ctrl T" action={()=>void send({type:'new-tab'})}/><MenuAction icon="copy" label="Duplicate tab" action={()=>action('duplicate-tab')}/><MenuAction icon="pin" label={tab.pinned?'Unpin tab':'Pin tab'} action={()=>action('pin-tab')}/><MenuAction icon="volume" label={tab.muted?'Unmute tab':'Mute tab'} action={()=>action('mute-tab')}/><MenuAction icon="history" label="Restore closed tab" shortcut="Ctrl Shift T" action={()=>void send({type:'restore-tab'})}/><MenuAction icon="external" label="New window" shortcut="Ctrl N" action={()=>void send({type:'new-window'})}/><MenuAction icon="close" label="Close tab" shortcut="Ctrl W" action={()=>action('close-tab')}/></section><section className="menu-card"><h2>This page</h2><MenuAction icon="search" label="Find in page" shortcut="Ctrl F" action={find}/><MenuAction icon="star" label="Bookmarks" action={()=>openPanel('bookmarks')}/><MenuAction icon="folder" label="Open file" shortcut="Ctrl O" action={()=>void send({type:'open-file'})}/><MenuAction icon="download" label="Save page" shortcut="Ctrl S" action={()=>void send({type:'save-page'})}/><MenuAction icon="copy" label="Print page" shortcut="Ctrl P" action={()=>void send({type:'print'})}/><MenuAction icon="maximize" label="Fullscreen" shortcut="F11" action={()=>{void send({type:'panel',value:'none'});void send({type:'fullscreen'});}}/><MenuAction icon="settings" label="Developer tools" shortcut="F12" action={()=>void send({type:'devtools'})}/><div className="zoom-control"><span>Page zoom</span><IconButton icon="minimize" label="Zoom out" onClick={()=>void send({type:'zoom',delta:-0.1})}/><button onClick={()=>void send({type:'zoom',delta:0})}>{Math.round(tab.zoom*100)}%</button><IconButton icon="plus" label="Zoom in" onClick={()=>void send({type:'zoom',delta:0.1})}/></div></section></div></>;
 }
 function MenuAction({icon,label,shortcut,action}:{icon:IconName;label:string;shortcut?:string;action:()=>void}) {return <button className="menu-action" onClick={action}><Icon name={icon} size={17}/><span>{label}</span>{shortcut&&<kbd>{shortcut}</kbd>}</button>;}
-function SecurityPage({tab}:{tab:Tab}) {const secure=tab.url.startsWith('https:');const local=tab.url==='aster://newtab';return <><h1>{local?'A space on your device.':secure?'An encrypted connection.':'This connection is not secure.'}</h1><p className="page-subtitle">{local?'This page is part of Aster.':domain(tab.url)}</p><div className="security-card"><Icon name="shield" size={32}/><h2>{local?'Local browser page':secure?'HTTPS':'HTTP — not encrypted'}</h2><p>{local?'Your bookmarks, history and settings are stored on this computer.':secure?'Chromium checks the website certificate and encrypts data in transit. HTTPS does not prove that a website is trustworthy.':'Information sent to this site can be read or changed by others on the network. Avoid entering sensitive information.'}</p><div className="security-detail"><span>Website permission requests</span><strong>Blocked</strong></div><div className="security-detail"><span>Unrequested popups</span><strong>Blocked</strong></div><div className="security-detail"><span>Built-in tracker filtering</span><strong>Not implemented</strong></div><p className="muted">Certificate details and per-site permission controls are planned for Phase 3. This preview does not claim anonymity or phishing protection.</p></div></>;}
+function SecurityPage({tab,privacy,openPrivacy}:{tab:Tab;privacy:Snapshot['privacy'];openPrivacy:()=>void}) {
+  const secure=tab.url.startsWith('https:');
+  const local=tab.url==='aster://newtab';
+  const modeLabel=privacy.mode==='strict'?'Strict (blocks third-party cookies)':privacy.mode==='standard'?'Standard (ads & trackers)':'Off';
+  const allowedCount=Object.values(privacy.permissions).filter(v=>v==='allow').length;
+  const blockedCount=Object.values(privacy.permissions).filter(v=>v==='block').length;
+  return <><h1>{local?'A space on your device.':secure?'An encrypted connection.':'This connection is not secure.'}</h1>
+    <p className="page-subtitle">{local?'This page is part of Aster.':domain(tab.url)}</p>
+    <div className="security-card">
+      <Icon name="shield" size={32}/>
+      <h2>{local?'Local browser page':secure?'HTTPS':'HTTP — not encrypted'}</h2>
+      <p>{local?'Your bookmarks, history, notes and settings stay inside this browser workspace.':secure?'Your browser verifies the site certificate and encrypts data in transit. HTTPS does not guarantee a website is trustworthy.':'Information sent to this site can be read or changed by others on the network. Avoid entering sensitive information.'}</p>
+      <div className="security-detail"><span>Protection mode</span><strong>{privacy.exception?'Paused for this site':modeLabel}</strong></div>
+      <div className="security-detail"><span>Site permissions</span><strong>{allowedCount} allowed · {blockedCount} blocked</strong></div>
+      <div className="security-detail"><span>Unrequested popups</span><strong>{privacy.permissions.popups==='allow'?'Allowed':'Blocked'}</strong></div>
+      <div className="security-detail"><span>Workspace storage</span><strong>{privacy.temporary?'Memory only (temporary)':'Local workspace'}</strong></div>
+      <div className="security-actions"><button className="primary" onClick={openPrivacy}>Manage privacy &amp; permissions</button></div>
+    </div></>;
+}
