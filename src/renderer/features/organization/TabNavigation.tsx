@@ -22,7 +22,21 @@ export function TabStrip({state,context,vertical=false,query=''}:{state:Snapshot
   const workspace=state.workspaces.find(w=>w.id===state.activeWorkspaceId)!;
   const prefs=resolveStudio(state.settings,state.activeWorkspaceId,state.tabs.find(t=>t.id===state.activeId)?.url);
   const container=useRef<HTMLDivElement>(null),positions=useRef(new Map<string,DOMRect>());
+  const prevActiveId=useRef<string|null>(null);
+  const fadeAnim=useRef<Animation|null>(null);
   useLayoutEffect(()=>{const next=new Map<string,DOMRect>();container.current?.querySelectorAll<HTMLElement>('[data-tab-id]').forEach(el=>{const id=el.dataset.tabId!,rect=el.getBoundingClientRect(),old=positions.current.get(id);next.set(id,rect);if(old&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&state.settings.motion!=='off'&&document.documentElement.dataset.autoLow!=='true'){const x=old.x-rect.x,y=old.y-rect.y;if(x||y)el.animate([{transform:`translate(${x}px,${y}px)`},{transform:'none'}],{duration:prefs.motionDuration,easing:'ease-out'});}});positions.current=next;},[state.tabs.map(t=>t.id+t.groupId).join(','),workspace.groups.map(g=>g.id+g.collapsed).join(','),vertical]);
+  useLayoutEffect(()=>{
+    const previous=prevActiveId.current;
+    prevActiveId.current=state.activeId;
+    if(!previous||previous===state.activeId)return;
+    const noMotion=matchMedia('(prefers-reduced-motion: reduce)').matches||state.settings.motion==='off'||document.documentElement.dataset.autoLow==='true';
+    if(noMotion)return;
+    const activeEl=Array.from(container.current?.querySelectorAll<HTMLElement>('[data-tab-id]')??[]).find(el=>el.dataset.tabId===state.activeId);
+    if(!activeEl)return;
+    fadeAnim.current?.cancel();
+    fadeAnim.current=activeEl.animate([{opacity:0.45},{opacity:1}],{duration:Math.max(120,Math.min(prefs.motionDuration||180,260)),easing:'ease-out'});
+  },[state.activeId,state.settings.motion,prefs.motionDuration]);
+  useEffect(()=>()=>{fadeAnim.current?.cancel();},[]);
   const tabs=state.tabs.filter(t=>`${t.title} ${t.url}`.toLowerCase().includes(query.toLowerCase()));
   const render=(tab:Tab)=><TabItem key={tab.id} tab={tab} active={tab.id===state.activeId} context={context} vertical={vertical} prefs={prefs}/>;
   return <div ref={container} onKeyDown={e=>{if(!(e.target instanceof HTMLElement)||e.target.getAttribute('role')!=='tab')return;const keys=vertical?['ArrowUp','ArrowDown']:['ArrowLeft','ArrowRight'];if(![...keys,'Home','End'].includes(e.key))return;e.preventDefault();const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'));const index=buttons.indexOf(e.target as HTMLButtonElement),next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(index+(e.key===keys[0]?-1:1)+buttons.length)%buttons.length;buttons[next]?.focus();buttons[next]?.click();}} className={vertical?'vertical-tab-list':'tabs'} role="tablist" aria-label={vertical?'Vertical tabs':'Browser tabs'} aria-orientation={vertical?'vertical':'horizontal'}>
